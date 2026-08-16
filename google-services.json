@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "660237822267",
+    "project_id": "balance-tracking-497a8",
+    "storage_bucket": "balance-tracking-497a8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:660237822267:android:e40bc7abb05e44e9bdaf1e",
+        "android_client_info": {
+          "package_name": "com.balance.tracking.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBEBxzdmhUKodoadnpJuQAiNn2efxI6xsI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
