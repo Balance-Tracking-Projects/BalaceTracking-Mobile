@@ -1,0 +1,22 @@
+{
+	"extends": "expo/tsconfig.base",
+	"compilerOptions": {
+		"strict": true,
+		"ignoreDeprecations": "6.0",
+		"baseUrl": "./src/",
+		"paths": {
+			"*": ["*"],
+			"@/*": ["*"],
+			"@assets/*": ["assets/*"],
+			"@config/*": ["config/*"],
+			"@components/*": ["components/*"],
+			"@screens/*": ["screens/*"],
+			"@theme/*": ["theme/*"],
+			"assets/*": ["assets/*"],
+			"config/*": ["config/*"],
+			"components/*": ["components/*"],
+			"screens/*": ["screens/*"],
+			"theme/*": ["theme/*"]
+		}
+	}
+}
