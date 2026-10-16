@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Balance Tracking",
+    "name": "Balancio",
     "slug": "balance-tracking",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,7 +10,11 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.balance.tracking.app",
-      "googleServicesFile": "./GoogleService-Info.plist"
+      "appleTeamId": "BTY2W7HL42",
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "O Balancio usa o Face ID para entrar na sua conta."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -25,12 +29,6 @@
     },
     "plugins": [
       [
-        "onesignal-expo-plugin",
-        {
-          "mode": "development"
-        }
-      ],
-      [
         "expo-dev-client",
         {
           "launchMode": "most-recent",
@@ -43,7 +41,8 @@
         "expo-build-properties",
         {
           "ios": {
-            "useFrameworks": "static"
+            "useFrameworks": "static",
+            "enableSceneSupport": true
           }
         }
       ],
@@ -64,6 +63,22 @@
           "backgroundColor": "#E9F0F2",
           "image": "./assets/splash-icon.png",
           "imageWidth": 170
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "O Balancio usa o Face ID para entrar na sua conta com segurança."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "O Balancio precisa do microfone para registrar gastos por áudio.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
         }
       ]
     ],

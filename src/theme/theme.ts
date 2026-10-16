@@ -32,6 +32,9 @@ const palette = {
 	whiteMuted: "rgba(255, 255, 255, 0.68)",
 	whiteSubtle: "rgba(255, 255, 255, 0.1)",
 	transparent: "rgba(0,0,0,0)",
+	error: "#C04545",
+	success: "#2F8F6B",
+	primaryMuted: "#8BB3BE",
 };
 
 export const theme = createTheme({

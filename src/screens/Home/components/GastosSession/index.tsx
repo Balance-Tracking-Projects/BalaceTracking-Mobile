@@ -1,0 +1,394 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { RefreshControl, ScrollView } from "react-native";
+
+import { Box, TouchableOpacityBox } from "@components/Box";
+import { Icon } from "@components/Icon";
+import { Text } from "@components/Text";
+import { useCosts } from "@hooks/useCosts";
+import type { TAppTabCompositeNavigationProp } from "@routes/types";
+import { theme } from "@theme/theme";
+
+import {
+	SESSION_HEADER_CONTENT_HEIGHT,
+	SESSION_HEADER_PADDING_BOTTOM,
+	SESSION_HEADER_PADDING_TOP,
+} from "../../sessionHeader";
+import { CategoryRankSection } from "./CategoryRankSection";
+import { GastosSessionSkeleton } from "./GastosSessionSkeleton";
+import { MonthCalendarSection } from "./MonthCalendarSection";
+import { RecentEntriesSection } from "./RecentEntriesSection";
+import { YearMonthsSection } from "./YearMonthsSection";
+
+const ICON_STROKE_WIDTH = 2;
+const PERIOD_ICON_SIZE = theme.spacing.s20;
+const BUDGET_BAR_HEIGHT = theme.spacing.s8;
+const EDIT_BUTTON_SIZE = theme.spacing.s36;
+const EDIT_ICON_SIZE = theme.spacing.s16;
+
+export function GastosSession() {
+	const {
+		mode,
+		setMode,
+		month,
+		year,
+		periodLabel,
+		goToPreviousPeriod,
+		goToNextPeriod,
+		categories,
+		items,
+		annualMonths,
+		monthlyAverageLabel,
+		isLoading,
+		errorMessage,
+		totalSpentLabel,
+		budgetLimit,
+		budgetLimitLabel,
+		budgetProgress,
+		budgetPercentLabel,
+		refreshCosts,
+		reload,
+		updateEntry,
+		formatCurrency,
+	} = useCosts();
+	const navigation = useNavigation<TAppTabCompositeNavigationProp>();
+	const shouldReloadOnFocusRef = useRef(false);
+	const [selectedDay, setSelectedDay] = useState<number | null>(null);
+
+	useEffect(() => {
+		setSelectedDay(null);
+	}, [month, year, mode]);
+
+	useFocusEffect(
+		useCallback(() => {
+			if (!shouldReloadOnFocusRef.current) {
+				return;
+			}
+
+			shouldReloadOnFocusRef.current = false;
+			void reload();
+		}, [reload]),
+	);
+
+	const openMonthlyBudget = useCallback(() => {
+		shouldReloadOnFocusRef.current = true;
+		navigation.navigate("setMonthlyBudget", {
+			month,
+			year,
+			budget: budgetLimit,
+		});
+	}, [budgetLimit, month, navigation, year]);
+	const visibleItems = useMemo(() => {
+		if (mode !== "month" || selectedDay === null) {
+			return items;
+		}
+
+		return items.filter((item) => {
+			const raw = item.spentDate ?? item.createdDate;
+			if (!raw) {
+				return false;
+			}
+
+			const date = new Date(raw);
+			return !Number.isNaN(date.getTime()) && date.getDate() === selectedDay;
+		});
+	}, [items, mode, selectedDay]);
+
+	return (
+		<Box flex={1}>
+			<Box
+				alignItems="center"
+				flexDirection="row"
+				justifyContent="space-between"
+				paddingHorizontal="s24"
+				style={{
+					height:
+						SESSION_HEADER_PADDING_TOP +
+						SESSION_HEADER_CONTENT_HEIGHT +
+						SESSION_HEADER_PADDING_BOTTOM,
+					paddingBottom: SESSION_HEADER_PADDING_BOTTOM,
+					paddingTop: SESSION_HEADER_PADDING_TOP,
+				}}
+			>
+				<Text color="white" fontWeight="bold" preset="headline_24/32">
+					Gastos
+				</Text>
+
+				<Box
+					backgroundColor="whiteSubtle"
+					borderRadius="s50"
+					flexDirection="row"
+					height={SESSION_HEADER_CONTENT_HEIGHT}
+					padding="s4"
+				>
+					<TouchableOpacityBox
+						accessibilityRole="button"
+						alignItems="center"
+						backgroundColor={mode === "month" ? "surface" : "transparent"}
+						borderRadius="s50"
+						justifyContent="center"
+						onPress={() => setMode("month")}
+						paddingHorizontal="s14"
+					>
+						<Text
+							color={mode === "month" ? "textPrimary" : "whiteMuted"}
+							fontWeight="semibold"
+							preset="body_12/14"
+						>
+							Mês
+						</Text>
+					</TouchableOpacityBox>
+					<TouchableOpacityBox
+						accessibilityRole="button"
+						alignItems="center"
+						backgroundColor={mode === "year" ? "surface" : "transparent"}
+						borderRadius="s50"
+						justifyContent="center"
+						onPress={() => setMode("year")}
+						paddingHorizontal="s14"
+					>
+						<Text
+							color={mode === "year" ? "textPrimary" : "whiteMuted"}
+							fontWeight="semibold"
+							preset="body_12/14"
+						>
+							Ano
+						</Text>
+					</TouchableOpacityBox>
+				</Box>
+			</Box>
+
+			<Box
+				backgroundColor="surface"
+				borderTopLeftRadius="s32"
+				borderTopRightRadius="s32"
+				flex={1}
+				overflow="hidden"
+			>
+				<ScrollView
+					alwaysBounceVertical
+					bounces
+					contentContainerStyle={{
+						paddingBottom: theme.spacing.s100 + theme.spacing.s24,
+						paddingHorizontal: theme.spacing.s20,
+						paddingTop: theme.spacing.s20,
+					}}
+					refreshControl={
+						<RefreshControl
+							colors={[theme.colors.primary]}
+							enabled={!isLoading}
+							onRefresh={() => {
+								void refreshCosts();
+							}}
+							progressBackgroundColor={theme.colors.surface}
+							refreshing={false}
+							tintColor={theme.colors.primary}
+						/>
+					}
+					showsVerticalScrollIndicator={false}
+				>
+					<Box
+						alignItems="center"
+						flexDirection="row"
+						justifyContent="center"
+						marginBottom="s20"
+					>
+						<TouchableOpacityBox
+							accessibilityLabel="Período anterior"
+							accessibilityRole="button"
+							alignItems="center"
+							disabled={isLoading}
+							height={theme.spacing.s40}
+							justifyContent="center"
+							onPress={goToPreviousPeriod}
+							width={theme.spacing.s40}
+						>
+							<Icon
+								color="textPrimary"
+								icon="ChevronLeft"
+								size={PERIOD_ICON_SIZE}
+								strokeWidth={ICON_STROKE_WIDTH}
+							/>
+						</TouchableOpacityBox>
+						<Text
+							color="textPrimary"
+							fontWeight="semibold"
+							preset="body_16/20"
+							style={{ minWidth: 120, textAlign: "center" }}
+						>
+							{periodLabel}
+						</Text>
+						<TouchableOpacityBox
+							accessibilityLabel="Próximo período"
+							accessibilityRole="button"
+							alignItems="center"
+							disabled={isLoading}
+							height={theme.spacing.s40}
+							justifyContent="center"
+							onPress={goToNextPeriod}
+							width={theme.spacing.s40}
+						>
+							<Icon
+								color="textPrimary"
+								icon="ChevronRight"
+								size={PERIOD_ICON_SIZE}
+								strokeWidth={ICON_STROKE_WIDTH}
+							/>
+						</TouchableOpacityBox>
+					</Box>
+
+					{isLoading ? (
+						<GastosSessionSkeleton />
+					) : errorMessage ? (
+						<Box
+							backgroundColor="surface"
+							borderRadius="s20"
+							marginBottom="s16"
+							padding="s16"
+							style={{
+								borderColor: theme.colors.border,
+								borderWidth: 1,
+							}}
+						>
+							<Text color="error" fontWeight="regular" preset="body_14/20">
+								{errorMessage}
+							</Text>
+						</Box>
+					) : (
+						<>
+							<Box
+								backgroundColor="midnight"
+								borderRadius="s20"
+								gap="s14"
+								marginBottom="s16"
+								padding="s20"
+							>
+								<Box
+									alignItems="flex-start"
+									flexDirection="row"
+									justifyContent="space-between"
+								>
+									<Text
+										color="whiteMuted"
+										fontWeight="semibold"
+										preset="body_12/14"
+									>
+										TOTAL GASTO
+									</Text>
+									{mode === "month" ? (
+										<TouchableOpacityBox
+											accessibilityLabel="Definir orçamento mensal"
+											accessibilityRole="button"
+											alignItems="center"
+											backgroundColor="navy"
+											borderRadius="s50"
+											height={EDIT_BUTTON_SIZE}
+											justifyContent="center"
+											onPress={openMonthlyBudget}
+											width={EDIT_BUTTON_SIZE}
+										>
+											<Icon
+												color="white"
+												icon="SquarePen"
+												size={EDIT_ICON_SIZE}
+												strokeWidth={ICON_STROKE_WIDTH}
+											/>
+										</TouchableOpacityBox>
+									) : null}
+								</Box>
+								<Text color="white" fontWeight="bold" preset="headline_24/32">
+									{totalSpentLabel}
+								</Text>
+								{mode === "year" && monthlyAverageLabel ? (
+									<Text color="whiteMuted" fontWeight="regular" preset="body_12/14">
+										Média mensal: {monthlyAverageLabel}
+									</Text>
+								) : null}
+
+								{mode === "month" && budgetLimitLabel ? (
+									<Box gap="s8">
+										<Box
+											alignItems="center"
+											flexDirection="row"
+											justifyContent="space-between"
+										>
+											<Text
+												color="whiteMuted"
+												fontWeight="regular"
+												preset="body_12/14"
+											>
+												Orçamento mensal
+											</Text>
+											{budgetPercentLabel ? (
+												<Text
+													color="whiteMuted"
+													fontWeight="semibold"
+													preset="body_12/14"
+												>
+													{budgetPercentLabel}
+												</Text>
+											) : null}
+										</Box>
+										<Box
+											backgroundColor="navy"
+											borderRadius="s8"
+											height={BUDGET_BAR_HEIGHT}
+											overflow="hidden"
+											width="100%"
+										>
+											<Box
+												backgroundColor="success"
+												borderRadius="s8"
+												height={BUDGET_BAR_HEIGHT}
+												style={{
+													width: `${Math.round(budgetProgress * 100)}%`,
+												}}
+											/>
+										</Box>
+										<Text
+											color="whiteMuted"
+											fontWeight="regular"
+											preset="body_12/14"
+										>
+											Limite: {budgetLimitLabel}
+										</Text>
+									</Box>
+								) : null}
+							</Box>
+
+							<CategoryRankSection
+								categories={categories}
+								formatCurrency={formatCurrency}
+							/>
+							{mode === "month" ? (
+								<MonthCalendarSection
+									items={items}
+									month={month}
+									onSelectDay={setSelectedDay}
+									selectedDay={selectedDay}
+									year={year}
+								/>
+							) : null}
+							{mode === "year" ? (
+								<YearMonthsSection
+									formatCurrency={formatCurrency}
+									months={annualMonths}
+								/>
+							) : (
+								<RecentEntriesSection
+									categories={categories.map((category) => category.name)}
+									entries={visibleItems}
+									formatCurrency={formatCurrency}
+									onEntriesUpdated={() => {
+										void reload();
+									}}
+									onUpdateEntry={updateEntry}
+								/>
+							)}
+						</>
+					)}
+				</ScrollView>
+			</Box>
+		</Box>
+	);
+}

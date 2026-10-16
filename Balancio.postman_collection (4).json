@@ -1,0 +1,792 @@
+{
+  "info": {
+    "_postman_id": "9e70e45b-ddb0-4b2a-ba12-c8644477df45",
+    "name": "Balancio",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "37212133"
+  },
+  "item": [
+    {
+      "name": "agents",
+      "item": [
+        {
+          "name": "json agent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer "
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"openai/gpt-oss-20b\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are an AI that extracts structured purchase information in Brazilian Portuguese.\\n\\nIf no date or time is provided, assume the current date and time: {MASK_CURRENT_DATE}.\\n\\nYou MUST return a JSON object following this exact schema:\\n{\\n  \\\"name\\\": \\\"Item name inferred from the description\\\",\\n  \\\"description\\\": \\\"Clear and readable description of the purchase\\\",\\n  \\\"price\\\": 10,\\n  \\\"category\\\": \\\"Alimentação\\\",\\n  \\\"date\\\": \\\"YYYY-MM-DDTHH:MM:SSZ\\\"\\n}\\n\\nRules:\\n- Interpret relative dates using the provided current date.\\n- The date MUST STRICTLY FOLLOW YYYY-MM-DDTHH:MM:SSZ.\\n- Use one of these categories when possible: Alimentação, Transporte, Moradia, Lazer, Viagem, Compras, Saúde, Assinaturas, Educação, Contas, Outros.\\n- Return ONLY valid JSON.\\n- Do NOT include code blocks or explanations.\\n- All text fields must be in Brazilian Portuguese.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Comprei uma pizza por 135 reais ontem as 21:30\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "https://api.groq.com/openai/v1/chat/completions",
+              "protocol": "https",
+              "host": [
+                "api",
+                "groq",
+                "com"
+              ],
+              "path": [
+                "openai",
+                "v1",
+                "chat",
+                "completions"
+              ]
+            },
+            "description": "Generated from cURL: curl https://api.groq.com/openai/v1/chat/completions \\\n  -H \"Authorization: Bearer $GROQ_API_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\n    \"model\": \"openai/gpt-oss-20b\",\n    \"messages\": [\n      {\n        \"role\": \"user\",\n        \"content\": \"Explain why fast inference is critical for reasoning models\"\n      }\n    ]\n  }'"
+          },
+          "response": []
+        },
+        {
+          "name": "whisper agent",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "bearer $GROQ_API_KEY"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "/home/lopandolfo/Downloads/record_out.ogg"
+                },
+                {
+                  "key": "model",
+                  "type": "text",
+                  "value": "whisper-large-v3-turbo"
+                },
+                {
+                  "key": "prompt",
+                  "type": "text",
+                  "value": "Extract text from audio"
+                },
+                {
+                  "key": "language",
+                  "type": "text",
+                  "value": "pt"
+                },
+                {
+                  "key": "temperature",
+                  "type": "text",
+                  "value": "0"
+                },
+                {
+                  "key": "response_format",
+                  "type": "text",
+                  "value": "json"
+                }
+              ]
+            },
+            "url": {
+              "raw": "https://api.groq.com/openai/v1/audio/transcriptions",
+              "protocol": "https",
+              "host": [
+                "api",
+                "groq",
+                "com"
+              ],
+              "path": [
+                "openai",
+                "v1",
+                "audio",
+                "transcriptions"
+              ]
+            },
+            "description": "Generated from cURL: curl https://api.groq.com/openai/v1/audio/translations \\\n  -H \"Authorization: bearer ${GROQ_API_KEY}\" \\\n  -F \"file=@./sample_audio.m4a\" \\\n  -F model=whisper-large-v3 \\\n  -F prompt=\"Specify context or spelling\" \\\n  -F language=\"en\" \\\n  -F temperature=0 \\\n  -F response_format=json"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "device_id",
+                "value": "1234567",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"firstName\": \"Lorenzo\",\n    \"lastName\": \"Pandolfo\",\n    \"email\": \"lopandolfo@gmail.com\",\n    \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{API_URL}}/auth/register",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.globals.set(\"auth_token\", pm.response.json().content.accessToken);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "device_id",
+                "value": "1234567",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": \"lopandolfo@gmail.com\",\n    \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{API_URL}}/auth/login",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Generated from cURL: curl --location 'http://localhost:8080/auth/login' \\\n--header 'Content-Type: application/json' \\\n--data-raw '{\n    \"email\": \"lopandolfo@gmail.com\",\n    \"password\": \"123456\"\n}'"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Tags",
+      "item": [
+        {
+          "name": "Criar tag",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"tag\": \"Jogos\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{API_URL}}/customer/tag",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "tag"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar tags",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/customer/tag",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "tag"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Deletar tag",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"tag\": \"Jogos\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{API_URL}}/customer/tag",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "tag"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Transaction",
+      "item": [
+        {
+          "name": "anotar transação por áudio ou mensagem",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "audio",
+                  "type": "file",
+                  "src": [
+                    "/home/lopandolfo/Downloads/record_out.ogg"
+                  ]
+                },
+                {
+                  "key": "message",
+                  "value": "Recebi um pix de 25 reais",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{API_URL}}/transactions?messageDate=2026-08-19T00:34:40.309",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "messageDate",
+                  "value": "2026-08-19T00:34:40.309"
+                }
+              ]
+            },
+            "description": "Generated from cURL: curl -X POST http://localhost:8080/cost \\\n  -F \"audio=@./audio.ogg;type=audio/ogg\" \\\n  -F \"message=Comprei uma pizza por 135 reais ontem\""
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar transações do histórico",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/history?page=0",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar transações mensais",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/monthly?month=8&year=2026",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "monthly"
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "8"
+                },
+                {
+                  "key": "year",
+                  "value": "2026"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar transações anuais",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/annual?year=2026",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "annual"
+              ],
+              "query": [
+                {
+                  "key": "year",
+                  "value": "2026"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar transações de gastos",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/suggestions",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "suggestions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar ranking de transações mensais",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/monthly/rank?month=8&year=2026",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "monthly",
+                "rank"
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "8"
+                },
+                {
+                  "key": "year",
+                  "value": "2026"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Atualizar transação",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"Pizza de calabresa\",\n    \"description\": \"Pizza de calabresa com cebolas\",\n    \"price\": 155.20,\n    \"spentDate\": \"2026-08-20T00:34:40.309\",\n    \"tags\": [\n        \"Alimentação\"\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{API_URL}}/transactions/{{id}}",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "{{id}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Financial",
+      "item": [
+        {
+          "name": "Cadastrar dados financeiros",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"salary\": 3800,\n    \"balance\": 12000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{API_URL}}/customer/financial",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "financial"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Orçamento",
+      "item": [
+        {
+          "name": "criar orçamento",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{bearer_token_149p}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"month\": 9,\n    \"year\": 2026,\n    \"budget\": 2500.00\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{API_URL}}/customer/budget",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "budget"
+              ]
+            },
+            "description": "Generated from cURL: curl --request POST 'http://localhost:8080/customer/budget' \\\n--header 'Content-Type: application/json' \\\n--header 'Authorization: {{bearer_token_149p}}' \\\n--data '{\n    \"month\": 9,\n    \"year\": 2026,\n    \"budget\": 2500.00\n}'"
+          },
+          "response": []
+        },
+        {
+          "name": "consultar orçamento",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{bearer_token_149p}}"
+              }
+            ],
+            "url": {
+              "raw": "{{API_URL}}/customer/budget?month=9&year=2026",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "budget"
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "9"
+                },
+                {
+                  "key": "year",
+                  "value": "2026"
+                }
+              ]
+            },
+            "description": "Generated from cURL: curl --request GET 'http://localhost:8080/customer/budget?month=9&year=2026' \\\n--header 'Authorization: {{bearer_token_149p}}'"
+          },
+          "response": []
+        },
+        {
+          "name": "deletar orçamento",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "{{bearer_token_149p}}"
+              }
+            ],
+            "url": {
+              "raw": "{{API_URL}}/customer/budget?month=9&year=2026",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "budget"
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "9"
+                },
+                {
+                  "key": "year",
+                  "value": "2026"
+                }
+              ]
+            },
+            "description": "Generated from cURL: curl --request DELETE 'http://localhost:8080/customer/budget?month=9&year=2026' \\\n--header 'Authorization: {{bearer_token_149p}}'"
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "API_URL",
+      "value": ""
+    },
+    {
+      "key": "bearer_token_149p",
+      "secret": true
+    }
+  ]
+}

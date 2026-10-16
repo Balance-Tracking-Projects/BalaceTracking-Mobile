@@ -1,0 +1,306 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type {
+	AnnualExpenseMetrics,
+	MonthlyCostItem,
+	UpdateTransactionInput,
+} from "@domain/chat";
+import { chatService } from "@services/chat.service";
+import { userService } from "@services/user.service";
+
+export type CostPeriodMode = "month" | "year";
+
+export type CostCategorySummary = {
+	name: string;
+	total: number;
+	items: MonthlyCostItem[];
+};
+
+const SKELETON_MIN_DURATION_MS = 1500;
+
+function formatCurrency(value: number): string {
+	return new Intl.NumberFormat("pt-BR", {
+		style: "currency",
+		currency: "BRL",
+	}).format(value);
+}
+
+function formatPeriodLabel(month: number, year: number, mode: CostPeriodMode): string {
+	if (mode === "year") {
+		return String(year);
+	}
+
+	const date = new Date(year, month - 1, 1);
+	const monthLabel = new Intl.DateTimeFormat("pt-BR", { month: "short" })
+		.format(date)
+		.replace(".", "");
+	const capitalized =
+		monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1);
+
+	return `${capitalized} ${year}`;
+}
+
+function buildCategorySummaries(items: MonthlyCostItem[]): CostCategorySummary[] {
+	const byCategory = new Map<string, MonthlyCostItem[]>();
+
+	for (const item of items) {
+		const name = item.tags[0]?.trim() || "Outros";
+		const current = byCategory.get(name) ?? [];
+		current.push(item);
+		byCategory.set(name, current);
+	}
+
+	return [...byCategory.entries()]
+		.map(([name, categoryItems]) => ({
+			name,
+			total: categoryItems.reduce((sum, item) => sum + item.price, 0),
+			items: [...categoryItems].sort((left, right) => right.price - left.price),
+		}))
+		.sort((left, right) => right.total - left.total);
+}
+
+function wait(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
+}
+
+export function useCosts() {
+	const loadRequestIdRef = useRef(0);
+
+	/** Sempre inicia no mês/ano corrente (GET /cost do período mais recente). */
+	const [mode, setMode] = useState<CostPeriodMode>("month");
+	const [month, setMonth] = useState(() => new Date().getMonth() + 1);
+	const [year, setYear] = useState(() => new Date().getFullYear());
+	const [items, setItems] = useState<MonthlyCostItem[]>([]);
+	const [rankCategories, setRankCategories] = useState<CostCategorySummary[] | null>(
+		null,
+	);
+	const [annualMetrics, setAnnualMetrics] = useState<AnnualExpenseMetrics | null>(
+		null,
+	);
+	const [periodBudget, setPeriodBudget] = useState<number | undefined>();
+	/** Começa em loading para nunca flashar conteúdo ao montar/entrar em Gastos. */
+	const [isLoading, setIsLoading] = useState(true);
+	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+	const loadCosts = useCallback(
+		async (
+			targetMode: CostPeriodMode,
+			targetMonth: number,
+			targetYear: number,
+		) => {
+		const requestId = loadRequestIdRef.current + 1;
+		loadRequestIdRef.current = requestId;
+
+		setIsLoading(true);
+		setItems([]);
+		setRankCategories(null);
+		setAnnualMetrics(null);
+		setPeriodBudget(undefined);
+		setErrorMessage(null);
+		const startedAt = Date.now();
+
+		try {
+			const result =
+				targetMode === "year"
+					? await chatService.listCostsByYear(targetYear)
+					: await chatService.listCostsByMonth(targetMonth, targetYear);
+
+			let nextRank: CostCategorySummary[] | null = null;
+			let nextBudget: number | undefined;
+
+			if (targetMode === "month") {
+				const [rankResult, budgetResult] = await Promise.allSettled([
+					chatService.listMonthlyRank(targetMonth, targetYear),
+					userService.getBudget(targetMonth, targetYear),
+				]);
+
+				if (
+					rankResult.status === "fulfilled" &&
+					rankResult.value.length > 0
+				) {
+					const localByCategory = buildCategorySummaries(result.items);
+					nextRank = rankResult.value.map((category) => {
+						const localItems =
+							localByCategory.find((entry) => entry.name === category.name)
+								?.items ?? [];
+
+						return {
+							name: category.name,
+							total: category.total,
+							items: (category.items.length > 0
+								? category.items
+								: localItems
+							).slice(0, 3),
+						};
+					});
+				}
+
+				if (
+					budgetResult.status === "fulfilled" &&
+					budgetResult.value &&
+					budgetResult.value.budget > 0
+				) {
+					nextBudget = budgetResult.value.budget;
+				}
+			}
+
+			if (requestId !== loadRequestIdRef.current) {
+				return;
+			}
+
+			const elapsed = Date.now() - startedAt;
+			const remaining = Math.max(0, SKELETON_MIN_DURATION_MS - elapsed);
+
+			if (remaining > 0) {
+				await wait(remaining);
+			}
+
+			if (requestId !== loadRequestIdRef.current) {
+				return;
+			}
+
+			setItems(result.items);
+			setAnnualMetrics(targetMode === "year" ? result.annual ?? null : null);
+			setRankCategories(
+				targetMode === "year" && result.categories && result.categories.length > 0
+					? result.categories
+					: nextRank,
+			);
+			setPeriodBudget(nextBudget);
+			setIsLoading(false);
+		} catch (error) {
+			if (requestId !== loadRequestIdRef.current) {
+				return;
+			}
+
+			const elapsed = Date.now() - startedAt;
+			const remaining = Math.max(0, SKELETON_MIN_DURATION_MS - elapsed);
+
+			if (remaining > 0) {
+				await wait(remaining);
+			}
+
+			if (requestId !== loadRequestIdRef.current) {
+				return;
+			}
+
+			const message =
+				error instanceof Error
+					? error.message
+					: "Não foi possível carregar os gastos.";
+			setErrorMessage(message);
+			setItems([]);
+			setAnnualMetrics(null);
+			setIsLoading(false);
+		}
+	},
+		[],
+	);
+
+	/** Pull-to-refresh: recarrega o período selecionado com skeleton (1,5s). */
+	const refreshCosts = useCallback(async () => {
+		if (isLoading) {
+			return;
+		}
+
+		await loadCosts(mode, month, year);
+	}, [isLoading, loadCosts, mode, month, year]);
+
+	/** Monta a tela / troca período → skeleton (≥1,5s) e só então o conteúdo. */
+	useEffect(() => {
+		void loadCosts(mode, month, year);
+	}, [loadCosts, mode, month, year]);
+
+	const goToPreviousPeriod = useCallback(() => {
+		if (mode === "year") {
+			setYear((current) => current - 1);
+			return;
+		}
+
+		setMonth((current) => {
+			if (current <= 1) {
+				setYear((currentYear) => currentYear - 1);
+				return 12;
+			}
+
+			return current - 1;
+		});
+	}, [mode]);
+
+	const goToNextPeriod = useCallback(() => {
+		if (mode === "year") {
+			setYear((current) => current + 1);
+			return;
+		}
+
+		setMonth((current) => {
+			if (current >= 12) {
+				setYear((currentYear) => currentYear + 1);
+				return 1;
+			}
+
+			return current + 1;
+		});
+	}, [mode]);
+
+	const totalSpent = useMemo(() => {
+		if (mode === "year" && annualMetrics) {
+			return annualMetrics.totalExpense;
+		}
+
+		const spent = items.reduce((sum, item) => sum + item.price, 0);
+
+		if (spent > 0 || !rankCategories || rankCategories.length === 0) {
+			return spent;
+		}
+
+		return rankCategories.reduce((sum, category) => sum + category.total, 0);
+	}, [annualMetrics, items, mode, rankCategories]);
+
+	const budgetLimit = periodBudget && periodBudget > 0 ? periodBudget : undefined;
+	const budgetProgress =
+		budgetLimit && budgetLimit > 0
+			? Math.min(totalSpent / budgetLimit, 1)
+			: 0;
+	const budgetPercentLabel = budgetLimit
+		? `${Math.round(budgetProgress * 100)}%`
+		: undefined;
+
+	const categories = useMemo(
+		() => rankCategories ?? buildCategorySummaries(items),
+		[items, rankCategories],
+	);
+
+	return {
+		mode,
+		setMode,
+		month,
+		year,
+		periodLabel: formatPeriodLabel(month, year, mode),
+		goToPreviousPeriod,
+		goToNextPeriod,
+		items,
+		categories,
+		annualMonths: mode === "year" ? annualMetrics?.months ?? [] : [],
+		monthlyAverageLabel:
+			mode === "year" && annualMetrics && annualMetrics.monthlyAverage > 0
+				? formatCurrency(annualMetrics.monthlyAverage)
+				: undefined,
+		isLoading,
+		errorMessage,
+		totalSpent,
+		totalSpentLabel: formatCurrency(totalSpent),
+		budgetLimit,
+		budgetLimitLabel: budgetLimit ? formatCurrency(budgetLimit) : undefined,
+		budgetProgress,
+		budgetPercentLabel,
+		reload: () => loadCosts(mode, month, year),
+		refreshCosts,
+		formatCurrency,
+		loadSuggestions: () => chatService.listTransactionSuggestions(),
+		updateEntry: (input: UpdateTransactionInput) =>
+			chatService.updateTransaction(input),
+	};
+}

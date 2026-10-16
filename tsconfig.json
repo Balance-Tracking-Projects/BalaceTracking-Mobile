@@ -12,11 +12,27 @@
 			"@components/*": ["components/*"],
 			"@screens/*": ["screens/*"],
 			"@theme/*": ["theme/*"],
+			"@utils/*": ["utils/*"],
+			"@hooks/*": ["hooks/*"],
+			"@domain/*": ["domain/*"],
+			"@global/*": ["global/*"],
+			"@routes/*": ["routes/*"],
+			"@services/*": ["services/*"],
+			"@sdks/*": ["sdks/*"],
+			"@store/*": ["store/*"],
 			"assets/*": ["assets/*"],
 			"config/*": ["config/*"],
 			"components/*": ["components/*"],
 			"screens/*": ["screens/*"],
-			"theme/*": ["theme/*"]
+			"theme/*": ["theme/*"],
+			"utils/*": ["utils/*"],
+			"hooks/*": ["hooks/*"],
+			"domain/*": ["domain/*"],
+			"global/*": ["global/*"],
+			"routes/*": ["routes/*"],
+			"services/*": ["services/*"],
+			"sdks/*": ["sdks/*"],
+			"store/*": ["store/*"]
 		}
 	}
 }
