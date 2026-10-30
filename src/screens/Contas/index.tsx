@@ -1,0 +1,694 @@
+import { useNavigation } from "@react-navigation/native";
+import { StatusBar } from "expo-status-bar";
+import { useEffect, useMemo, useState } from "react";
+import {
+	ActivityIndicator,
+	Alert,
+	Keyboard,
+	Modal,
+	Pressable,
+	RefreshControl,
+	ScrollView,
+	StyleSheet,
+	TextInput,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { Box, TouchableOpacityBox } from "@components/Box";
+import { Button } from "@components/Button";
+import { Icon } from "@components/Icon";
+import { Text } from "@components/Text";
+import { useContas, type ContaListItem } from "@hooks/useContas";
+import type { TAppStackNavigationProp } from "@routes/types";
+import { theme } from "@theme/theme";
+import {
+	currencyDigitsToNumber,
+	extractCurrencyDigits,
+	formatCurrencyFromDigits,
+} from "@utils/currencyInput";
+import { getCategoryColor } from "@utils/defaultTags";
+
+const CONTENT_TOP_RADIUS = "s32" as const;
+const CONTENT_TOP_RADIUS_PX = theme.borderRadii.s32;
+const TAB_BAR_CLEARANCE = theme.spacing.s100;
+const ICON_STROKE = 2;
+const AVATAR_SIZE = theme.spacing.s40;
+const DOT_SIZE = theme.spacing.s10;
+const STATUS_DOT = theme.spacing.s8;
+const HIDDEN_VALUE = "••••••";
+
+type ContaRowProps = {
+	item: ContaListItem;
+	formatCurrency: (value?: number) => string;
+	onPay: (item: ContaListItem) => void;
+	onRegister: (item: ContaListItem) => void;
+	onPress: (item: ContaListItem) => void;
+};
+
+function ContaTodayRow({
+	item,
+	formatCurrency,
+	onPay,
+	onRegister,
+	onPress,
+}: ContaRowProps) {
+	const color = getCategoryColor(item.tag);
+	const amountLabel =
+		item.amountType === "VARIABLE"
+			? "variável"
+			: formatCurrency(item.amount);
+
+	return (
+		<TouchableOpacityBox
+			accessibilityRole="button"
+			activeOpacity={0.88}
+			alignItems="center"
+			backgroundColor="surface"
+			borderRadius="s20"
+			flexDirection="row"
+			gap="s12"
+			onPress={() => onPress(item)}
+			paddingHorizontal="s14"
+			paddingVertical="s14"
+			style={{ borderColor: theme.colors.border, borderWidth: 1 }}
+		>
+			<Box
+				alignItems="center"
+				borderRadius="s50"
+				height={AVATAR_SIZE}
+				justifyContent="center"
+				style={{ backgroundColor: color }}
+				width={AVATAR_SIZE}
+			>
+				<Text color="white" fontWeight="bold" preset="body_14/20">
+					{item.tag.charAt(0).toUpperCase() || "C"}
+				</Text>
+			</Box>
+
+			<Box flex={1} gap="s2">
+				<Text color="textPrimary" fontWeight="semibold" preset="body_14/20">
+					{item.title}
+				</Text>
+				<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+					{item.tag} · {item.amountType === "FIXED" ? "Fixo" : "Variável"}
+				</Text>
+			</Box>
+
+			{item.amountType === "FIXED" ? (
+				<Box alignItems="center" flexDirection="row" gap="s10">
+					<Text color="textPrimary" fontWeight="semibold" preset="body_14/20">
+						{amountLabel}
+					</Text>
+					<TouchableOpacityBox
+						accessibilityLabel={`Pagar ${item.title}`}
+						accessibilityRole="button"
+						alignItems="center"
+						backgroundColor="success"
+						borderRadius="s50"
+						height={theme.spacing.s32}
+						justifyContent="center"
+						onPress={() => onPay(item)}
+						width={theme.spacing.s32}
+					>
+						<Icon color="white" icon="Check" size={16} strokeWidth={ICON_STROKE} />
+					</TouchableOpacityBox>
+				</Box>
+			) : (
+				<TouchableOpacityBox
+					accessibilityRole="button"
+					backgroundColor="primary"
+					borderRadius="s50"
+					onPress={() => onRegister(item)}
+					paddingHorizontal="s12"
+					paddingVertical="s8"
+				>
+					<Text color="white" fontWeight="semibold" preset="body_12/14">
+						Registrar valor
+					</Text>
+				</TouchableOpacityBox>
+			)}
+		</TouchableOpacityBox>
+	);
+}
+
+type AllContasRowProps = {
+	item: ContaListItem;
+	formatCurrency: (value?: number) => string;
+	hideValues: boolean;
+	showDivider: boolean;
+	onPress: (item: ContaListItem) => void;
+};
+
+function AllContasRow({
+	item,
+	formatCurrency,
+	hideValues,
+	showDivider,
+	onPress,
+}: AllContasRowProps) {
+	const color = getCategoryColor(item.tag);
+	const amountLabel =
+		item.amountType === "VARIABLE"
+			? "variável"
+			: formatCurrency(item.amount);
+	const valueLabel = hideValues ? HIDDEN_VALUE : amountLabel;
+
+	return (
+		<>
+			<TouchableOpacityBox
+				accessibilityRole="button"
+				activeOpacity={0.7}
+				alignItems="center"
+				flexDirection="row"
+				gap="s10"
+				onPress={() => onPress(item)}
+				paddingHorizontal="s16"
+				paddingVertical="s14"
+			>
+				<Box
+					borderRadius="s50"
+					height={DOT_SIZE}
+					style={{ backgroundColor: color }}
+					width={DOT_SIZE}
+				/>
+
+				<Text
+					color="textPrimary"
+					fontWeight="semibold"
+					preset="body_14/20"
+					style={{ flexShrink: 1 }}
+				>
+					{item.title}
+				</Text>
+
+				<Box flex={1} />
+
+				<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+					dia {item.dueDay}
+				</Text>
+
+				{item.paidThisMonth ? (
+					<Box
+						alignItems="center"
+						backgroundColor="success"
+						borderRadius="s50"
+						height={theme.spacing.s16}
+						justifyContent="center"
+						width={theme.spacing.s16}
+					>
+						<Icon color="white" icon="Check" size={10} strokeWidth={ICON_STROKE} />
+					</Box>
+				) : (
+					<Box
+						backgroundColor="error"
+						borderRadius="s50"
+						height={STATUS_DOT}
+						width={STATUS_DOT}
+					/>
+				)}
+
+				<Text color="textPrimary" fontWeight="semibold" preset="body_14/20">
+					{valueLabel}
+				</Text>
+
+				<Icon
+					color="neutral__06"
+					icon="ChevronRight"
+					size={16}
+					strokeWidth={ICON_STROKE}
+				/>
+			</TouchableOpacityBox>
+			{showDivider ? (
+				<Box
+					height={StyleSheet.hairlineWidth}
+					marginLeft="s16"
+					style={{ backgroundColor: theme.colors.border }}
+				/>
+			) : null}
+		</>
+	);
+}
+
+function useKeyboardBottomInset(enabled: boolean): number {
+	const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+	useEffect(() => {
+		if (!enabled) {
+			setKeyboardHeight(0);
+			return;
+		}
+
+		const onShow = (event: { endCoordinates?: { height?: number } }) => {
+			setKeyboardHeight(event.endCoordinates?.height ?? 0);
+		};
+		const onHide = () => setKeyboardHeight(0);
+
+		const showSub = Keyboard.addListener("keyboardWillShow", onShow);
+		const hideSub = Keyboard.addListener("keyboardWillHide", onHide);
+		const showSubAndroid = Keyboard.addListener("keyboardDidShow", onShow);
+		const hideSubAndroid = Keyboard.addListener("keyboardDidHide", onHide);
+
+		return () => {
+			showSub.remove();
+			hideSub.remove();
+			showSubAndroid.remove();
+			hideSubAndroid.remove();
+		};
+	}, [enabled]);
+
+	return keyboardHeight;
+}
+
+type RegisterValueModalProps = {
+	visible: boolean;
+	title: string;
+	digits: string;
+	isSubmitting: boolean;
+	onChangeDigits: (value: string) => void;
+	onConfirm: () => void;
+	onClose: () => void;
+};
+
+function RegisterValueModal({
+	visible,
+	title,
+	digits,
+	isSubmitting,
+	onChangeDigits,
+	onConfirm,
+	onClose,
+}: RegisterValueModalProps) {
+	const insets = useSafeAreaInsets();
+	const keyboardHeight = useKeyboardBottomInset(visible);
+
+	return (
+		<Modal
+			animationType="fade"
+			onRequestClose={onClose}
+			transparent
+			visible={visible}
+		>
+			<Box flex={1} justifyContent="flex-end">
+				<Pressable onPress={onClose} style={StyleSheet.absoluteFill}>
+					<Box
+						style={[
+							StyleSheet.absoluteFill,
+							{ backgroundColor: "rgba(9, 34, 56, 0.4)" },
+						]}
+					/>
+				</Pressable>
+				<Box
+					backgroundColor="surface"
+					borderTopLeftRadius="s28"
+					borderTopRightRadius="s28"
+					gap="s16"
+					paddingHorizontal="s20"
+					paddingTop="s16"
+					style={{
+						marginBottom: keyboardHeight,
+						paddingBottom: Math.max(insets.bottom, theme.spacing.s24),
+					}}
+				>
+					<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
+						Registrar valor
+					</Text>
+					<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
+						{title}
+					</Text>
+					<TextInput
+						autoFocus
+						keyboardType="decimal-pad"
+						onChangeText={(value) =>
+							onChangeDigits(extractCurrencyDigits(value))
+						}
+						placeholder="R$ 0,00"
+						placeholderTextColor={theme.colors.neutral__06}
+						style={styles.input}
+						value={digits ? formatCurrencyFromDigits(digits) : ""}
+					/>
+					<Button
+						disabled={isSubmitting}
+						onPress={onConfirm}
+						title={isSubmitting ? "Salvando..." : "Confirmar"}
+					/>
+				</Box>
+			</Box>
+		</Modal>
+	);
+}
+
+function EmptyList({ label }: { label: string }) {
+	return (
+		<Box
+			backgroundColor="surface"
+			borderRadius="s20"
+			padding="s16"
+			style={{ borderColor: theme.colors.border, borderWidth: 1 }}
+		>
+			<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
+				{label}
+			</Text>
+		</Box>
+	);
+}
+
+export function Contas() {
+	const navigation = useNavigation<TAppStackNavigationProp>();
+	const insets = useSafeAreaInsets();
+	const {
+		dueToday,
+		fixedItems,
+		variableItems,
+		isLoading,
+		isMutating,
+		errorMessage,
+		reload,
+		completeOne,
+		payAllFixedDueToday,
+		formatCurrency,
+	} = useContas();
+
+	const [hideValues, setHideValues] = useState(false);
+	const [registerTarget, setRegisterTarget] = useState<ContaListItem | null>(
+		null,
+	);
+	const [registerDigits, setRegisterDigits] = useState("");
+
+	const dueLabel = useMemo(() => {
+		const count = dueToday.length;
+		if (count === 0) {
+			return "Nenhuma conta vence hoje";
+		}
+		if (count === 1) {
+			return "1 conta vence hoje";
+		}
+		return `${count} contas vencem hoje`;
+	}, [dueToday.length]);
+
+	const openCreate = () => {
+		navigation.navigate("createConta");
+	};
+
+	const openEdit = (item: ContaListItem) => {
+		navigation.navigate("editConta", { id: item.id });
+	};
+
+	const openRegister = (item: ContaListItem) => {
+		setRegisterDigits("");
+		setRegisterTarget(item);
+	};
+
+	const handlePay = (item: ContaListItem) => {
+		void completeOne(item.id, item.amount).catch(() => undefined);
+	};
+
+	const handleRegisterConfirm = async () => {
+		if (!registerTarget) {
+			return;
+		}
+
+		const amount = currencyDigitsToNumber(registerDigits);
+		if (amount <= 0) {
+			Alert.alert("Valor inválido", "Informe o valor da conta.");
+			return;
+		}
+
+		try {
+			await completeOne(registerTarget.id, amount);
+			setRegisterTarget(null);
+			setRegisterDigits("");
+		} catch {
+			/* erro no hook */
+		}
+	};
+
+	const isEmpty =
+		dueToday.length === 0 &&
+		fixedItems.length === 0 &&
+		variableItems.length === 0;
+
+	const hasAllContas = fixedItems.length > 0 || variableItems.length > 0;
+
+	return (
+		<Box backgroundColor="primary" flex={1} style={{ paddingTop: insets.top }}>
+			<StatusBar style="light" />
+
+			<Box
+				alignItems="center"
+				flexDirection="row"
+				justifyContent="space-between"
+				paddingBottom="s16"
+				paddingHorizontal="s24"
+				paddingTop="s8"
+			>
+				<Box flex={1} paddingRight="s12">
+					<Text color="white" fontWeight="bold" preset="headline_24/32">
+						Contas
+					</Text>
+					<Text color="whiteMuted" fontWeight="regular" preset="body_14/20">
+						Contas e assinaturas mensais
+					</Text>
+				</Box>
+				<TouchableOpacityBox
+					accessibilityLabel="Adicionar conta"
+					accessibilityRole="button"
+					alignItems="center"
+					backgroundColor="secondary"
+					borderRadius="s50"
+					height={theme.spacing.s40}
+					justifyContent="center"
+					onPress={openCreate}
+					width={theme.spacing.s40}
+				>
+					<Icon color="white" icon="Plus" size={22} strokeWidth={ICON_STROKE} />
+				</TouchableOpacityBox>
+			</Box>
+
+			<Box
+				backgroundColor="surfaceMuted"
+				borderTopLeftRadius={CONTENT_TOP_RADIUS}
+				borderTopRightRadius={CONTENT_TOP_RADIUS}
+				flex={1}
+				overflow="hidden"
+				style={{
+					borderTopLeftRadius: CONTENT_TOP_RADIUS_PX,
+					borderTopRightRadius: CONTENT_TOP_RADIUS_PX,
+				}}
+			>
+				<ScrollView
+					contentContainerStyle={{
+						paddingHorizontal: theme.spacing.s20,
+						paddingTop: theme.spacing.s24,
+						paddingBottom: TAB_BAR_CLEARANCE + insets.bottom,
+						gap: theme.spacing.s24,
+					}}
+					refreshControl={
+						<RefreshControl
+							onRefresh={() => {
+								void reload();
+							}}
+							refreshing={isLoading}
+							tintColor={theme.colors.primary}
+						/>
+					}
+					showsVerticalScrollIndicator={false}
+				>
+					{isLoading && isEmpty ? (
+						<Box alignItems="center" paddingVertical="s40">
+							<ActivityIndicator color={theme.colors.primary} />
+						</Box>
+					) : (
+						<>
+							<Box gap="s12">
+								<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
+									Para hoje
+								</Text>
+								<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
+									{dueLabel}
+								</Text>
+
+								{dueToday.some((item) => item.amountType === "FIXED") ? (
+									<TouchableOpacityBox
+										accessibilityRole="button"
+										alignItems="center"
+										alignSelf="flex-start"
+										backgroundColor="success"
+										borderRadius="s50"
+										disabled={isMutating}
+										flexDirection="row"
+										gap="s8"
+										onPress={() => {
+											void payAllFixedDueToday().catch(() => undefined);
+										}}
+										paddingHorizontal="s14"
+										paddingVertical="s10"
+									>
+										<Icon
+											color="white"
+											icon="Check"
+											size={16}
+											strokeWidth={ICON_STROKE}
+										/>
+										<Text color="white" fontWeight="semibold" preset="body_12/14">
+											Pagar todos os fixos
+										</Text>
+									</TouchableOpacityBox>
+								) : null}
+
+								{dueToday.length === 0 ? (
+									<EmptyList label="Nada pendente para hoje." />
+								) : (
+									dueToday.map((item) => (
+										<ContaTodayRow
+											formatCurrency={formatCurrency}
+											item={item}
+											key={`today-${item.id}`}
+											onPay={handlePay}
+											onPress={openEdit}
+											onRegister={openRegister}
+										/>
+									))
+								)}
+							</Box>
+
+							<Box gap="s12">
+								<Box
+									alignItems="center"
+									flexDirection="row"
+									justifyContent="space-between"
+								>
+									<Text
+										color="neutral__07"
+										fontWeight="semibold"
+										preset="body_12/14"
+									>
+										TODAS AS CONTAS
+									</Text>
+									<TouchableOpacityBox
+										accessibilityLabel={
+											hideValues ? "Mostrar valores" : "Ocultar valores"
+										}
+										accessibilityRole="button"
+										hitSlop={8}
+										onPress={() => setHideValues((current) => !current)}
+										padding="s4"
+									>
+										<Icon
+											color="neutral__07"
+											icon={hideValues ? "Eye" : "EyeOff"}
+											size={18}
+											strokeWidth={ICON_STROKE}
+										/>
+									</TouchableOpacityBox>
+								</Box>
+
+								{!hasAllContas ? (
+									<EmptyList label="Nenhuma conta cadastrada." />
+								) : (
+									<Box
+										backgroundColor="surface"
+										borderRadius="s20"
+										overflow="hidden"
+										style={{
+											borderColor: theme.colors.border,
+											borderWidth: 1,
+										}}
+									>
+										{fixedItems.length > 0 ? (
+											<>
+												<Box paddingBottom="s4" paddingHorizontal="s16" paddingTop="s14">
+													<Text
+														color="textSecondary"
+														fontWeight="semibold"
+														preset="body_12/14"
+													>
+														VALOR FIXO
+													</Text>
+												</Box>
+												{fixedItems.map((item, index) => (
+													<AllContasRow
+														formatCurrency={formatCurrency}
+														hideValues={hideValues}
+														item={item}
+														key={`fixed-${item.id}`}
+														onPress={openEdit}
+														showDivider={
+															index < fixedItems.length - 1 ||
+															variableItems.length > 0
+														}
+													/>
+												))}
+											</>
+										) : null}
+
+										{variableItems.length > 0 ? (
+											<>
+												<Box
+													paddingBottom="s4"
+													paddingHorizontal="s16"
+													paddingTop={fixedItems.length > 0 ? "s12" : "s14"}
+												>
+													<Text
+														color="textSecondary"
+														fontWeight="semibold"
+														preset="body_12/14"
+													>
+														VALOR VARIÁVEL
+													</Text>
+												</Box>
+												{variableItems.map((item, index) => (
+													<AllContasRow
+														formatCurrency={formatCurrency}
+														hideValues={hideValues}
+														item={item}
+														key={`variable-${item.id}`}
+														onPress={openEdit}
+														showDivider={index < variableItems.length - 1}
+													/>
+												))}
+											</>
+										) : null}
+									</Box>
+								)}
+							</Box>
+
+							{errorMessage ? (
+								<Text color="error" fontWeight="medium" preset="body_12/14">
+									{errorMessage}
+								</Text>
+							) : null}
+						</>
+					)}
+				</ScrollView>
+			</Box>
+
+			<RegisterValueModal
+				digits={registerDigits}
+				isSubmitting={isMutating}
+				onChangeDigits={setRegisterDigits}
+				onClose={() => {
+					setRegisterTarget(null);
+					setRegisterDigits("");
+				}}
+				onConfirm={() => {
+					void handleRegisterConfirm();
+				}}
+				title={registerTarget?.title ?? ""}
+				visible={Boolean(registerTarget)}
+			/>
+		</Box>
+	);
+}
+
+const styles = StyleSheet.create({
+	input: {
+		borderColor: theme.colors.border,
+		borderRadius: theme.borderRadii.s16,
+		borderWidth: 1,
+		color: theme.colors.textPrimary,
+		fontFamily: theme.fonts.medium,
+		fontSize: 14,
+		paddingHorizontal: theme.spacing.s16,
+		paddingVertical: theme.spacing.s14,
+	},
+});

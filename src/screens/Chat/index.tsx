@@ -329,6 +329,7 @@ export function Chat() {
 								}}
 								keyboardDismissMode="interactive"
 								keyboardShouldPersistTaps="handled"
+								nestedScrollEnabled
 								maintainVisibleContentPosition={{
 									autoscrollToTopThreshold: 0,
 									minIndexForVisible: 0,

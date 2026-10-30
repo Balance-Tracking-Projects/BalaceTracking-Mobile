@@ -41,6 +41,12 @@ export type FinancialData = {
 	balance: number;
 };
 
+export type CustomerFinancial = {
+	balance?: number;
+	salary?: number;
+	defaultMonthlyBudget?: number;
+};
+
 export type FinancialResult = {
 	message: string;
 };

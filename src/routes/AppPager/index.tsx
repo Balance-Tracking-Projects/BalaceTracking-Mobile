@@ -9,6 +9,7 @@ import {
 import { Box } from "@components/Box";
 import { AppTabBar } from "@routes/AppTabBar";
 import { Chat } from "@screens/Chat";
+import { Contas } from "@screens/Contas";
 import { Home } from "@screens/Home";
 import { User } from "@screens/User";
 import {
@@ -18,7 +19,7 @@ import {
 	type TabPageId,
 } from "@store/tabPageStore";
 
-const PAGES = [User, Home, Chat] as const;
+const PAGES = [Chat, Home, Contas, User] as const;
 
 export function AppPager() {
 	const { width: windowWidth } = useWindowDimensions();

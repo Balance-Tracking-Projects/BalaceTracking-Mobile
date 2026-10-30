@@ -21,11 +21,13 @@ const TOP_LIMIT = 3;
 type CategoryRankSectionProps = {
 	categories: CostCategorySummary[];
 	formatCurrency: (value: number) => string;
+	onAddCategory?: () => void;
 };
 
 export function CategoryRankSection({
 	categories,
 	formatCurrency,
+	onAddCategory,
 }: CategoryRankSectionProps) {
 	const [isHidden, setIsHidden] = useState(false);
 	const apiTags = tagStore((state) => state.tags);
@@ -56,28 +58,52 @@ export function CategoryRankSection({
 				marginBottom={isHidden ? "s0" : "s16"}
 			>
 				<Text color="textPrimary" fontWeight="bold" preset="body_12/14">
-					MAIORES POR CATEGORIA
+					GASTOS POR CATEGORIA
 				</Text>
-				<TouchableOpacityBox
-					accessibilityLabel={
-						isHidden ? "Mostrar maiores por categoria" : "Ocultar maiores por categoria"
-					}
-					accessibilityRole="button"
-					alignItems="center"
-					backgroundColor="surfaceMuted"
-					borderRadius="s50"
-					height={ACTION_SIZE}
-					justifyContent="center"
-					onPress={() => setIsHidden((current) => !current)}
-					width={ACTION_SIZE}
-				>
-					<Icon
-						color="textSecondary"
-						icon={isHidden ? "Eye" : "EyeOff"}
-						size={ACTION_ICON_SIZE}
-						strokeWidth={ICON_STROKE_WIDTH}
-					/>
-				</TouchableOpacityBox>
+				<Box alignItems="center" flexDirection="row" gap="s8">
+					{onAddCategory ? (
+						<TouchableOpacityBox
+							accessibilityLabel="Gerenciar categorias"
+							accessibilityRole="button"
+							alignItems="center"
+							backgroundColor="primary"
+							borderRadius="s50"
+							height={ACTION_SIZE}
+							justifyContent="center"
+							onPress={onAddCategory}
+							width={ACTION_SIZE}
+						>
+							<Icon
+								color="white"
+								icon="Plus"
+								size={ACTION_ICON_SIZE}
+								strokeWidth={ICON_STROKE_WIDTH}
+							/>
+						</TouchableOpacityBox>
+					) : null}
+					<TouchableOpacityBox
+						accessibilityLabel={
+							isHidden
+								? "Mostrar gastos por categoria"
+								: "Ocultar gastos por categoria"
+						}
+						accessibilityRole="button"
+						alignItems="center"
+						backgroundColor="surfaceMuted"
+						borderRadius="s50"
+						height={ACTION_SIZE}
+						justifyContent="center"
+						onPress={() => setIsHidden((current) => !current)}
+						width={ACTION_SIZE}
+					>
+						<Icon
+							color="textSecondary"
+							icon={isHidden ? "Eye" : "EyeOff"}
+							size={ACTION_ICON_SIZE}
+							strokeWidth={ICON_STROKE_WIDTH}
+						/>
+					</TouchableOpacityBox>
+				</Box>
 			</Box>
 
 			{isHidden ? null : categories.length === 0 ? (

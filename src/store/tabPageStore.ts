@@ -1,9 +1,9 @@
 import { create } from "zustand";
 
-export type TabPageId = "user" | "gastos" | "chat";
+export type TabPageId = "chat" | "gastos" | "contas" | "user";
 
 /** Ordem visual da tab bar, da esquerda para a direita. */
-export const TAB_PAGE_ORDER: TabPageId[] = ["user", "gastos", "chat"];
+export const TAB_PAGE_ORDER: TabPageId[] = ["chat", "gastos", "contas", "user"];
 
 type TTabPageStore = {
 	activePage: TabPageId;

@@ -1,6 +1,6 @@
 import { useNavigation, useRoute } from "@react-navigation/native";
 
-import { Box } from "@components/Box";
+import { Box, TouchableOpacityBox } from "@components/Box";
 import { Button } from "@components/Button";
 import { FormField } from "@components/FormField";
 import { Header } from "@components/Header";
@@ -16,10 +16,12 @@ export function SetMonthlyBudget() {
 	const { month, year, budget } = route.params;
 	const {
 		budgetDisplay,
+		suggestedDisplay,
 		isSubmitting,
 		errorMessage,
 		canSubmit,
 		setBudget,
+		applySuggestedBudget,
 		submit,
 	} = useSetMonthlyBudget({
 		month,
@@ -71,6 +73,23 @@ export function SetMonthlyBudget() {
 							value={budgetDisplay}
 						/>
 					</Box>
+
+					{suggestedDisplay ? (
+						<TouchableOpacityBox
+							accessibilityRole="button"
+							alignSelf="flex-start"
+							backgroundColor="surfaceMuted"
+							borderRadius="s50"
+							marginTop="s16"
+							onPress={applySuggestedBudget}
+							paddingHorizontal="s14"
+							paddingVertical="s10"
+						>
+							<Text color="primary" fontWeight="semibold" preset="body_12/14">
+								Usar padrão: {suggestedDisplay}
+							</Text>
+						</TouchableOpacityBox>
+					) : null}
 
 					{errorMessage ? (
 						<Text

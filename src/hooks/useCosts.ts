@@ -16,8 +16,6 @@ export type CostCategorySummary = {
 	items: MonthlyCostItem[];
 };
 
-const SKELETON_MIN_DURATION_MS = 1500;
-
 function formatCurrency(value: number): string {
 	return new Intl.NumberFormat("pt-BR", {
 		style: "currency",
@@ -59,12 +57,6 @@ function buildCategorySummaries(items: MonthlyCostItem[]): CostCategorySummary[]
 		.sort((left, right) => right.total - left.total);
 }
 
-function wait(ms: number): Promise<void> {
-	return new Promise((resolve) => {
-		setTimeout(resolve, ms);
-	});
-}
-
 export function useCosts() {
 	const loadRequestIdRef = useRef(0);
 
@@ -99,7 +91,6 @@ export function useCosts() {
 		setAnnualMetrics(null);
 		setPeriodBudget(undefined);
 		setErrorMessage(null);
-		const startedAt = Date.now();
 
 		try {
 			const result =
@@ -150,17 +141,6 @@ export function useCosts() {
 				return;
 			}
 
-			const elapsed = Date.now() - startedAt;
-			const remaining = Math.max(0, SKELETON_MIN_DURATION_MS - elapsed);
-
-			if (remaining > 0) {
-				await wait(remaining);
-			}
-
-			if (requestId !== loadRequestIdRef.current) {
-				return;
-			}
-
 			setItems(result.items);
 			setAnnualMetrics(targetMode === "year" ? result.annual ?? null : null);
 			setRankCategories(
@@ -171,17 +151,6 @@ export function useCosts() {
 			setPeriodBudget(nextBudget);
 			setIsLoading(false);
 		} catch (error) {
-			if (requestId !== loadRequestIdRef.current) {
-				return;
-			}
-
-			const elapsed = Date.now() - startedAt;
-			const remaining = Math.max(0, SKELETON_MIN_DURATION_MS - elapsed);
-
-			if (remaining > 0) {
-				await wait(remaining);
-			}
-
 			if (requestId !== loadRequestIdRef.current) {
 				return;
 			}
@@ -199,16 +168,27 @@ export function useCosts() {
 		[],
 	);
 
-	/** Pull-to-refresh: recarrega o período selecionado com skeleton (1,5s). */
+	/** Pull-to-refresh: recarrega o período selecionado. */
 	const refreshCosts = useCallback(async () => {
-		if (isLoading) {
+		await loadCosts(mode, month, year);
+	}, [loadCosts, mode, month, year]);
+
+	const reloadBudget = useCallback(async () => {
+		if (mode !== "month") {
 			return;
 		}
 
-		await loadCosts(mode, month, year);
-	}, [isLoading, loadCosts, mode, month, year]);
+		try {
+			const budget = await userService.getBudget(month, year);
+			setPeriodBudget(
+				budget && budget.budget > 0 ? budget.budget : undefined,
+			);
+		} catch {
+			/* mantém orçamento atual em falha de rede */
+		}
+	}, [mode, month, year]);
 
-	/** Monta a tela / troca período → skeleton (≥1,5s) e só então o conteúdo. */
+	/** Monta a tela / troca período. */
 	useEffect(() => {
 		void loadCosts(mode, month, year);
 	}, [loadCosts, mode, month, year]);
@@ -297,6 +277,7 @@ export function useCosts() {
 		budgetProgress,
 		budgetPercentLabel,
 		reload: () => loadCosts(mode, month, year),
+		reloadBudget,
 		refreshCosts,
 		formatCurrency,
 		loadSuggestions: () => chatService.listTransactionSuggestions(),

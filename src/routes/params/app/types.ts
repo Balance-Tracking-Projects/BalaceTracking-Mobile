@@ -10,6 +10,10 @@ export type AppStackParamList = {
 	registerFinancial: undefined;
 	manageCategories: undefined;
 	createCategory: undefined;
+	createConta: undefined;
+	editConta: {
+		id: string;
+	};
 	setMonthlyBudget: {
 		month: number;
 		year: number;

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { userService } from "@services/user.service";
 import {
@@ -29,12 +29,45 @@ export function useSetMonthlyBudget({
 	onSuccess,
 }: UseSetMonthlyBudgetParams) {
 	const [digits, setDigits] = useState(() => budgetToDigits(initialBudget));
+	const [suggestedBudget, setSuggestedBudget] = useState<number | undefined>();
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [errorMessage, setErrorMessage] = useState("");
+
+	useEffect(() => {
+		let cancelled = false;
+
+		void userService
+			.getFinancial()
+			.then((financial) => {
+				if (cancelled) {
+					return;
+				}
+
+				const suggested = financial?.defaultMonthlyBudget;
+				if (suggested && suggested > 0) {
+					setSuggestedBudget(suggested);
+				}
+			})
+			.catch(() => undefined);
+
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
 	const budgetDisplay = useMemo(
 		() => (digits ? formatCurrencyFromDigits(digits) : ""),
 		[digits],
+	);
+	const suggestedDisplay = useMemo(
+		() =>
+			suggestedBudget
+				? new Intl.NumberFormat("pt-BR", {
+						style: "currency",
+						currency: "BRL",
+					}).format(suggestedBudget)
+				: undefined,
+		[suggestedBudget],
 	);
 	const budget = currencyDigitsToNumber(digits);
 	const canSubmit = digits.length > 0 && budget > 0 && !isSubmitting;
@@ -43,6 +76,15 @@ export function useSetMonthlyBudget({
 		setErrorMessage("");
 		setDigits(extractCurrencyDigits(value));
 	}, []);
+
+	const applySuggestedBudget = useCallback(() => {
+		if (!suggestedBudget) {
+			return;
+		}
+
+		setErrorMessage("");
+		setDigits(budgetToDigits(suggestedBudget));
+	}, [suggestedBudget]);
 
 	const submit = useCallback(async () => {
 		if (!canSubmit) {
@@ -68,10 +110,12 @@ export function useSetMonthlyBudget({
 
 	return {
 		budgetDisplay,
+		suggestedDisplay,
 		isSubmitting,
 		errorMessage,
 		canSubmit,
 		setBudget,
+		applySuggestedBudget,
 		submit,
 	};
 }

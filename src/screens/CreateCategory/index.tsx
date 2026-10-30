@@ -5,16 +5,10 @@ import { Button } from "@components/Button";
 import { FormField } from "@components/FormField";
 import { Header } from "@components/Header";
 import { KeyboardScreen } from "@components/KeyboardScreen";
-import { ProcessStatus } from "@components/ProcessStatus";
 import { ScreenBackground } from "@components/ScreenBackground";
 import { Text } from "@components/Text";
 import { useCreateCategory } from "@hooks/useCreateCategory";
 import type { TAppStackNavigationProp } from "@routes/types";
-import {
-	CREATE_CATEGORY_PROCESSING_DURATION_MS,
-	CREATE_CATEGORY_PROCESSING_MESSAGE_INTERVAL_MS,
-	CREATE_CATEGORY_PROCESSING_MESSAGES,
-} from "@utils/processingMessages";
 
 export function CreateCategory() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
@@ -24,30 +18,18 @@ export function CreateCategory() {
 		isSubmitting,
 		errorMessage,
 		canSubmit,
-		startSubmit,
-		submitCreate,
+		submit,
 	} = useCreateCategory({
 		onSuccess: () => navigation.goBack(),
 	});
 
-	if (isSubmitting) {
-		return (
-			<ScreenBackground variant="light">
-				<ProcessStatus
-					messageIntervalMs={CREATE_CATEGORY_PROCESSING_MESSAGE_INTERVAL_MS}
-					messages={CREATE_CATEGORY_PROCESSING_MESSAGES}
-					minDurationMs={CREATE_CATEGORY_PROCESSING_DURATION_MS}
-					onReady={submitCreate}
-					title="Salvando categoria"
-					variant="light"
-				/>
-			</ScreenBackground>
-		);
-	}
-
 	return (
 		<ScreenBackground variant="light">
-			<Header variant="goBack" onGoBack={() => navigation.goBack()} />
+			<Header
+				disabled={isSubmitting}
+				onGoBack={() => navigation.goBack()}
+				variant="goBack"
+			/>
 
 			<KeyboardScreen
 				testID="create-category-keyboard-screen"
@@ -55,8 +37,10 @@ export function CreateCategory() {
 					<Box paddingHorizontal="s24" paddingTop="s16">
 						<Button
 							disabled={!canSubmit}
-							onPress={startSubmit}
-							title="Salvar categoria"
+							onPress={() => {
+								void submit();
+							}}
+							title={isSubmitting ? "Salvando..." : "Salvar categoria"}
 						/>
 					</Box>
 				}
@@ -83,7 +67,9 @@ export function CreateCategory() {
 							label="Nome"
 							labelColor="textSecondary"
 							onChangeText={setName}
-							onSubmitEditing={startSubmit}
+							onSubmitEditing={() => {
+								void submit();
+							}}
 							placeholder="Ex.: Academia, Petshop..."
 							returnKeyType="done"
 							value={name}

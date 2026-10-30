@@ -7,7 +7,9 @@ import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
 import { useCosts } from "@hooks/useCosts";
 import type { TAppTabCompositeNavigationProp } from "@routes/types";
+import { entryHighlightStore } from "@store/entryHighlightStore";
 import { theme } from "@theme/theme";
+import { parseApiDateTime } from "@utils/parseApiDateTime";
 
 import {
 	SESSION_HEADER_CONTENT_HEIGHT,
@@ -48,36 +50,60 @@ export function GastosSession() {
 		budgetPercentLabel,
 		refreshCosts,
 		reload,
+		reloadBudget,
 		updateEntry,
 		formatCurrency,
 	} = useCosts();
 	const navigation = useNavigation<TAppTabCompositeNavigationProp>();
-	const shouldReloadOnFocusRef = useRef(false);
+	const shouldReloadBudgetOnFocusRef = useRef(false);
+	const scrollRef = useRef<ScrollView>(null);
+	const highlightRequestId = entryHighlightStore((state) => state.requestId);
 	const [selectedDay, setSelectedDay] = useState<number | null>(null);
 
 	useEffect(() => {
 		setSelectedDay(null);
 	}, [month, year, mode]);
 
+	useEffect(() => {
+		if (!highlightRequestId) {
+			return;
+		}
+		setMode("month");
+		setSelectedDay(null);
+		void reload();
+		// Só reage ao pedido de highlight — `reload`/`setMode` mudam a cada render.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [highlightRequestId]);
+
+	const scrollToEntryY = useCallback((y: number) => {
+		scrollRef.current?.scrollTo({
+			y: Math.max(y, 0),
+			animated: true,
+		});
+	}, []);
+
 	useFocusEffect(
 		useCallback(() => {
-			if (!shouldReloadOnFocusRef.current) {
+			if (!shouldReloadBudgetOnFocusRef.current) {
 				return;
 			}
 
-			shouldReloadOnFocusRef.current = false;
-			void reload();
-		}, [reload]),
+			shouldReloadBudgetOnFocusRef.current = false;
+			void reloadBudget();
+		}, [reloadBudget]),
 	);
 
 	const openMonthlyBudget = useCallback(() => {
-		shouldReloadOnFocusRef.current = true;
+		shouldReloadBudgetOnFocusRef.current = true;
 		navigation.navigate("setMonthlyBudget", {
 			month,
 			year,
 			budget: budgetLimit,
 		});
 	}, [budgetLimit, month, navigation, year]);
+	const openManageCategories = useCallback(() => {
+		navigation.navigate("manageCategories");
+	}, [navigation]);
 	const visibleItems = useMemo(() => {
 		if (mode !== "month" || selectedDay === null) {
 			return items;
@@ -85,12 +111,8 @@ export function GastosSession() {
 
 		return items.filter((item) => {
 			const raw = item.spentDate ?? item.createdDate;
-			if (!raw) {
-				return false;
-			}
-
-			const date = new Date(raw);
-			return !Number.isNaN(date.getTime()) && date.getDate() === selectedDay;
+			const date = parseApiDateTime(raw);
+			return Boolean(date && date.getDate() === selectedDay);
 		});
 	}, [items, mode, selectedDay]);
 
@@ -166,6 +188,7 @@ export function GastosSession() {
 				overflow="hidden"
 			>
 				<ScrollView
+					ref={scrollRef}
 					alwaysBounceVertical
 					bounces
 					contentContainerStyle={{
@@ -359,6 +382,7 @@ export function GastosSession() {
 							<CategoryRankSection
 								categories={categories}
 								formatCurrency={formatCurrency}
+								onAddCategory={openManageCategories}
 							/>
 							{mode === "month" ? (
 								<MonthCalendarSection
@@ -382,6 +406,7 @@ export function GastosSession() {
 									onEntriesUpdated={() => {
 										void reload();
 									}}
+									onRequestScrollToY={scrollToEntryY}
 									onUpdateEntry={updateEntry}
 								/>
 							)}

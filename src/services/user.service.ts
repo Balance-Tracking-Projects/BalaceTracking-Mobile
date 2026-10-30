@@ -17,6 +17,7 @@ import {
 	ApiError,
 	type AuthTokens,
 	type Customer,
+	type CustomerFinancial,
 	type FinancialData,
 	type CustomerBudget,
 	type FinancialResult,
@@ -221,6 +222,36 @@ export async function saveFinancial(
 	}
 }
 
+function parseCustomerFinancial(payload: unknown): CustomerFinancial | null {
+	if (!isRecord(payload)) {
+		return null;
+	}
+
+	const content = isRecord(payload.content) ? payload.content : payload;
+
+	return {
+		balance: asNumber(content.balance),
+		salary: asNumber(content.salary),
+		defaultMonthlyBudget: asNumber(content.defaultMonthlyBudget),
+	};
+}
+
+export async function getFinancial(): Promise<CustomerFinancial | null> {
+	try {
+		const response = await apiConfig.get<unknown>(CUSTOMER_FINANCIAL_PATH);
+		return parseCustomerFinancial(response.data);
+	} catch (error) {
+		const apiError = toApiError(error);
+
+		if (apiError.response?.status === 404) {
+			return null;
+		}
+
+		recordServiceError("getFinancial", error);
+		throw toServiceError(error);
+	}
+}
+
 function parseBudget(payload: unknown, month: number, year: number): CustomerBudget | null {
 	if (!isRecord(payload)) {
 		return null;
@@ -313,6 +344,7 @@ export const userService = {
 	register,
 	login,
 	saveFinancial,
+	getFinancial,
 	getBudget,
 	saveBudget,
 	deleteBudget,

@@ -22,7 +22,7 @@ export function useCreateCategory({
 
 	const canSubmit = Boolean(name.trim()) && !isSubmitting;
 
-	const startSubmit = useCallback(() => {
+	const submit = useCallback(async () => {
 		const trimmed = name.trim();
 
 		if (!trimmed || isSubmitting) {
@@ -39,40 +39,23 @@ export function useCreateCategory({
 			return;
 		}
 
-		tagStore.getState().setErrorMessage(null);
-		setIsSubmitting(true);
-	}, [isSubmitting, name, removedDefaultTags]);
-
-	const submitCreate = useCallback(async () => {
-		const trimmed = name.trim();
-
-		if (!trimmed) {
-			setIsSubmitting(false);
-			return;
-		}
-
 		if (isDefaultTagName(trimmed)) {
-			if (!isRemovedDefaultTag(trimmed, removedDefaultTags)) {
-				tagStore
-					.getState()
-					.setErrorMessage("Esta categoria já existe em Padrão.");
-				setIsSubmitting(false);
-				return;
-			}
-
 			tagStore.getState().restoreDefaultTag(trimmed);
 			tagStore.getState().setErrorMessage(null);
 			setName("");
-			setIsSubmitting(false);
 			onSuccess?.();
 			return;
 		}
 
+		setIsSubmitting(true);
 		tagStore.getState().setIsMutating(true);
 		tagStore.getState().setErrorMessage(null);
 
 		try {
 			await tagService.createTag({ tag: trimmed });
+			tagStore
+				.getState()
+				.setTags([...tagStore.getState().tags, trimmed]);
 			setName("");
 			onSuccess?.();
 		} catch (error) {
@@ -81,11 +64,11 @@ export function useCreateCategory({
 					? error.message
 					: "Não foi possível criar a categoria.";
 			tagStore.getState().setErrorMessage(message);
-			setIsSubmitting(false);
 		} finally {
 			tagStore.getState().setIsMutating(false);
+			setIsSubmitting(false);
 		}
-	}, [name, onSuccess, removedDefaultTags]);
+	}, [isSubmitting, name, onSuccess, removedDefaultTags]);
 
 	const clearError = useCallback(() => {
 		tagStore.getState().setErrorMessage(null);
@@ -100,7 +83,6 @@ export function useCreateCategory({
 		isSubmitting,
 		errorMessage,
 		canSubmit,
-		startSubmit,
-		submitCreate,
+		submit,
 	};
 }

@@ -342,6 +342,10 @@ function parseMonthlyCostItem(value: unknown): MonthlyCostItem | undefined {
 		? value.tags.filter((tag): tag is string => typeof tag === "string")
 		: [];
 
+	const typeRaw = asString(value.type) ?? asString(value.transactionType);
+	const type =
+		typeRaw === "INCOME" || typeRaw === "EXPENSE" ? typeRaw : undefined;
+
 	return {
 		id:
 			asString(value.id) ??
@@ -355,6 +359,9 @@ function parseMonthlyCostItem(value: unknown): MonthlyCostItem | undefined {
 		createdDate: asString(value.createdDate),
 		tags,
 		customerId: asString(value.customerId),
+		type,
+		recurringTransactionId: asString(value.recurringTransactionId),
+		status: asString(value.status),
 	};
 }
 
@@ -785,9 +792,10 @@ export async function updateTransaction(
 			{
 				title: input.title.trim(),
 				description: input.description?.trim() ?? "",
-				price: input.price,
-				spentDate: input.spentDate,
+				amount: input.price,
+				date: input.spentDate,
 				tags: input.tags,
+				...(input.type ? { type: input.type } : {}),
 			},
 			{
 				headers: {

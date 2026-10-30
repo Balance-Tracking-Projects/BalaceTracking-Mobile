@@ -1,5 +1,6 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
+import { ContaForm } from "@screens/ContaForm";
 import { CreateCategory } from "@screens/CreateCategory";
 import { EnableBiometric } from "@screens/EnableBiometric";
 import { ManageCategories } from "@screens/ManageCategories";
@@ -34,6 +35,16 @@ export function AppStackNavigation() {
 			<Screen
 				name="createCategory"
 				component={CreateCategory}
+				options={{ gestureEnabled: true }}
+			/>
+			<Screen
+				name="createConta"
+				component={ContaForm}
+				options={{ gestureEnabled: true }}
+			/>
+			<Screen
+				name="editConta"
+				component={ContaForm}
 				options={{ gestureEnabled: true }}
 			/>
 			<Screen

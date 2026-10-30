@@ -46,6 +46,8 @@ export type CostHistoryPage = {
 	raw: unknown;
 };
 
+export type TransactionType = "INCOME" | "EXPENSE";
+
 /** Item do GET /transactions/monthly e /transactions/annual. */
 export type MonthlyCostItem = {
 	id?: string;
@@ -57,6 +59,9 @@ export type MonthlyCostItem = {
 	createdDate?: string;
 	tags: string[];
 	customerId?: string;
+	type?: TransactionType;
+	recurringTransactionId?: string;
+	status?: string;
 };
 
 export type ListCostsByMonthResult = {
@@ -74,6 +79,7 @@ export type UpdateTransactionInput = {
 	price: number;
 	spentDate?: string;
 	tags: string[];
+	type?: TransactionType;
 };
 
 export type TransactionSuggestion = {

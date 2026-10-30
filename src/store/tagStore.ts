@@ -29,7 +29,23 @@ function normalizeTagKey(tagName: string): string {
 
 export const tagStore = create<TTagStore>((set) => ({
 	...INITIAL_STATE,
-	setTags: (tags) => set(() => ({ tags, errorMessage: null })),
+	setTags: (tags) =>
+		set(() => {
+			const seen = new Set<string>();
+			const deduped: string[] = [];
+
+			for (const tag of tags) {
+				const trimmed = tag.trim();
+				const key = trimmed.toLowerCase();
+				if (!trimmed || seen.has(key)) {
+					continue;
+				}
+				seen.add(key);
+				deduped.push(trimmed);
+			}
+
+			return { tags: deduped, errorMessage: null };
+		}),
 	hideDefaultTag: (tagName) =>
 		set((state) => {
 			const key = normalizeTagKey(tagName);

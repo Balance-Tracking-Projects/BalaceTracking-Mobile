@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { type LayoutChangeEvent } from "react-native";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
 import type { MonthlyCostItem, UpdateTransactionInput } from "@domain/chat";
+import { entryHighlightStore } from "@store/entryHighlightStore";
 import { tagStore } from "@store/tagStore";
 import {
 	DEFAULT_TAGS,
@@ -11,9 +13,9 @@ import {
 	splitCustomTags,
 } from "@utils/defaultTags";
 import { theme } from "@theme/theme";
+import { formatApiDate, parseApiDateTime } from "@utils/parseApiDateTime";
 
 import { EntrySummaryModal } from "./EntrySummaryModal";
-import { EntryRowSkeleton } from "./GastosSessionSkeleton";
 import {
 	SORT_OPTIONS,
 	SortEntriesModal,
@@ -21,12 +23,11 @@ import {
 } from "./SortEntriesModal";
 
 const AVATAR_SIZE = theme.spacing.s40;
-const ACTION_SIZE = theme.spacing.s28;
-const ACTION_ICON_SIZE = theme.spacing.s14;
 const CHEVRON_SIZE = theme.spacing.s16;
 const ICON_STROKE_WIDTH = 2;
-const ENTRIES_LIMIT = 5;
-const SORT_SKELETON_DURATION_MS = 1500;
+const ENTRIES_LIMIT = 20;
+const HIGHLIGHT_MS = 2000;
+const HIGHLIGHT_MARGIN = theme.spacing.s8;
 
 type RecentEntriesSectionProps = {
 	entries: MonthlyCostItem[];
@@ -34,33 +35,16 @@ type RecentEntriesSectionProps = {
 	formatCurrency: (value: number) => string;
 	onEntriesUpdated: () => void;
 	onUpdateEntry: (input: UpdateTransactionInput) => Promise<unknown>;
+	onRequestScrollToY?: (y: number) => void;
 };
 
 function formatEntryDate(value?: string): string {
-	if (!value) {
-		return "—";
-	}
-
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) {
-		return "—";
-	}
-
-	return new Intl.DateTimeFormat("pt-BR", {
-		day: "2-digit",
-		month: "2-digit",
-		year: "numeric",
-	}).format(date);
+	return formatApiDate(value);
 }
 
 function getEntryTime(entry: MonthlyCostItem): number {
 	const raw = entry.spentDate ?? entry.createdDate;
-	if (!raw) {
-		return 0;
-	}
-
-	const time = new Date(raw).getTime();
-	return Number.isNaN(time) ? 0 : time;
+	return parseApiDateTime(raw)?.getTime() ?? 0;
 }
 
 function sortEntries(
@@ -82,31 +66,41 @@ function sortEntries(
 	}
 }
 
+function entryMatchesHighlight(
+	entry: MonthlyCostItem,
+	entryId: string | null,
+	recurringId: string | null,
+): boolean {
+	if (entryId && entry.id === entryId) {
+		return true;
+	}
+	if (recurringId && entry.recurringTransactionId === recurringId) {
+		return true;
+	}
+	return false;
+}
+
 export function RecentEntriesSection({
 	entries,
 	categories,
 	formatCurrency,
 	onEntriesUpdated,
 	onUpdateEntry,
+	onRequestScrollToY,
 }: RecentEntriesSectionProps) {
 	const [selectedEntry, setSelectedEntry] = useState<MonthlyCostItem | null>(
 		null,
 	);
 	const [sortBy, setSortBy] = useState<SortOption>("recente");
 	const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
-	const [isSortLoading, setIsSortLoading] = useState(false);
-	const sortLoadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-		null,
-	);
+	const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
 	const apiTags = tagStore((state) => state.tags);
-
-	useEffect(() => {
-		return () => {
-			if (sortLoadingTimerRef.current) {
-				clearTimeout(sortLoadingTimerRef.current);
-			}
-		};
-	}, []);
+	const highlightRequestId = entryHighlightStore((state) => state.requestId);
+	const highlightEntryId = entryHighlightStore((state) => state.entryId);
+	const highlightRecurringId = entryHighlightStore((state) => state.recurringId);
+	const rowOffsetsRef = useRef<Record<string, number>>({});
+	const sectionOffsetRef = useRef(0);
+	const handledRequestRef = useRef(0);
 
 	const colorScope = useMemo(
 		() => [
@@ -140,28 +134,88 @@ export function RecentEntriesSection({
 		}
 
 		setSortBy(option);
-		setIsSortLoading(true);
+	};
 
-		if (sortLoadingTimerRef.current) {
-			clearTimeout(sortLoadingTimerRef.current);
+	const resolveEntryKey = (entry: MonthlyCostItem, index: number) =>
+		entry.id ??
+		`${entry.recurringTransactionId ?? entry.title}-${entry.spentDate ?? index}`;
+
+	useEffect(() => {
+		if (!highlightRequestId || highlightRequestId === handledRequestRef.current) {
+			return;
 		}
 
-		sortLoadingTimerRef.current = setTimeout(() => {
-			setIsSortLoading(false);
-			sortLoadingTimerRef.current = null;
-		}, SORT_SKELETON_DURATION_MS);
-	};
+		if (!highlightEntryId && !highlightRecurringId) {
+			return;
+		}
+
+		const target = sortedEntries.find((entry) =>
+			entryMatchesHighlight(entry, highlightEntryId, highlightRecurringId),
+		);
+
+		if (!target) {
+			return;
+		}
+
+		handledRequestRef.current = highlightRequestId;
+		const key = resolveEntryKey(target, sortedEntries.indexOf(target));
+		setHighlightedKey(key);
+
+		const scrollAttempts = [80, 220, 480];
+		const scrollTimers = scrollAttempts.map((delay) =>
+			setTimeout(() => {
+				const rowY = rowOffsetsRef.current[key];
+				if (typeof rowY !== "number" || !onRequestScrollToY) {
+					return;
+				}
+				// Empurra um pouco mais pra baixo para o card ficar visível na viewport.
+				onRequestScrollToY(
+					sectionOffsetRef.current + rowY - theme.spacing.s24,
+				);
+			}, delay),
+		);
+
+		return () => {
+			for (const timer of scrollTimers) {
+				clearTimeout(timer);
+			}
+		};
+	}, [
+		highlightEntryId,
+		highlightRecurringId,
+		highlightRequestId,
+		onRequestScrollToY,
+		sortedEntries,
+	]);
+
+	useEffect(() => {
+		if (!highlightedKey) {
+			return;
+		}
+
+		const clearHighlightTimer = setTimeout(() => {
+			setHighlightedKey(null);
+			entryHighlightStore.getState().clear();
+		}, HIGHLIGHT_MS);
+
+		return () => clearTimeout(clearHighlightTimer);
+	}, [highlightedKey]);
 
 	return (
 		<>
-			<Box gap="s12" marginBottom="s16">
+			<Box
+				gap="s12"
+				marginBottom="s16"
+				onLayout={(event: LayoutChangeEvent) => {
+					sectionOffsetRef.current = event.nativeEvent.layout.y;
+				}}
+			>
 				<Box
 					alignItems="center"
 					flexDirection="row"
 					justifyContent="space-between"
-					paddingHorizontal="s4"
 				>
-					<Text color="textPrimary" fontWeight="bold" preset="body_12/14">
+					<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
 						LANÇAMENTOS
 					</Text>
 
@@ -170,16 +224,20 @@ export function RecentEntriesSection({
 							accessibilityLabel="Buscar lançamentos"
 							accessibilityRole="button"
 							alignItems="center"
-							backgroundColor="surfaceMuted"
+							backgroundColor="surface"
 							borderRadius="s50"
-							height={ACTION_SIZE}
+							height={theme.spacing.s36}
 							justifyContent="center"
-							width={ACTION_SIZE}
+							width={theme.spacing.s36}
+							style={{
+								borderColor: theme.colors.border,
+								borderWidth: 1,
+							}}
 						>
 							<Icon
 								color="textSecondary"
 								icon="Search"
-								size={ACTION_ICON_SIZE}
+								size={16}
 								strokeWidth={ICON_STROKE_WIDTH}
 							/>
 						</TouchableOpacityBox>
@@ -187,36 +245,42 @@ export function RecentEntriesSection({
 							accessibilityLabel="Filtrar lançamentos"
 							accessibilityRole="button"
 							alignItems="center"
-							backgroundColor="surfaceMuted"
+							backgroundColor="surface"
 							borderRadius="s50"
-							height={ACTION_SIZE}
+							height={theme.spacing.s36}
 							justifyContent="center"
-							width={ACTION_SIZE}
+							width={theme.spacing.s36}
+							style={{
+								borderColor: theme.colors.border,
+								borderWidth: 1,
+							}}
 						>
 							<Icon
 								color="textSecondary"
 								icon="ListFilter"
-								size={ACTION_ICON_SIZE}
+								size={16}
 								strokeWidth={ICON_STROKE_WIDTH}
 							/>
 						</TouchableOpacityBox>
 						<TouchableOpacityBox
-							accessibilityLabel={`Ordenar por ${sortLabel.toLowerCase()}`}
 							accessibilityRole="button"
 							alignItems="center"
-							backgroundColor="surfaceMuted"
+							backgroundColor="surface"
 							borderRadius="s50"
 							flexDirection="row"
 							gap="s4"
-							height={ACTION_SIZE}
-							justifyContent="center"
 							onPress={() => setIsSortMenuOpen(true)}
 							paddingHorizontal="s10"
+							paddingVertical="s8"
+							style={{
+								borderColor: theme.colors.border,
+								borderWidth: 1,
+							}}
 						>
 							<Icon
 								color="textSecondary"
 								icon="ArrowUpDown"
-								size={ACTION_ICON_SIZE}
+								size={14}
 								strokeWidth={ICON_STROKE_WIDTH}
 							/>
 							<Text
@@ -230,11 +294,7 @@ export function RecentEntriesSection({
 					</Box>
 				</Box>
 
-				{isSortLoading ? (
-					Array.from({ length: ENTRIES_LIMIT }).map((_, index) => (
-						<EntryRowSkeleton key={`sort-entry-skel-${index}`} />
-					))
-				) : sortedEntries.length === 0 ? (
+				{sortedEntries.length === 0 ? (
 					<Box
 						backgroundColor="surface"
 						borderRadius="s20"
@@ -253,9 +313,12 @@ export function RecentEntriesSection({
 						const category = entry.tags[0]?.trim() || "Outros";
 						const color = getCategoryColor(category, colorScope);
 						const initial = entry.title.trim().charAt(0).toUpperCase() || "?";
+						const key = resolveEntryKey(entry, index);
+						const isHighlighted = highlightedKey === key;
 
 						return (
 							<TouchableOpacityBox
+								key={key}
 								accessibilityRole="button"
 								activeOpacity={0.85}
 								alignItems="center"
@@ -263,12 +326,17 @@ export function RecentEntriesSection({
 								borderRadius="s20"
 								flexDirection="row"
 								gap="s12"
-								key={`${entry.id ?? entry.title}-${entry.spentDate ?? index}`}
+								onLayout={(event: LayoutChangeEvent) => {
+									rowOffsetsRef.current[key] = event.nativeEvent.layout.y;
+								}}
 								onPress={() => setSelectedEntry(entry)}
 								padding="s14"
 								style={{
-									borderColor: theme.colors.border,
-									borderWidth: 1,
+									borderColor: isHighlighted
+										? theme.colors.success
+										: theme.colors.border,
+									borderWidth: isHighlighted ? 2 : 1,
+									marginVertical: isHighlighted ? HIGHLIGHT_MARGIN : 0,
 								}}
 							>
 								<Box

@@ -39,6 +39,11 @@ export function useTags() {
 
 	useFocusEffect(
 		useCallback(() => {
+			const { tags: currentTags, isLoading: loading } = tagStore.getState();
+			if (loading || currentTags.length > 0) {
+				return;
+			}
+
 			void loadTags();
 		}, [loadTags]),
 	);

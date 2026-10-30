@@ -1,18 +1,44 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Modal, Pressable, StyleSheet, TextInput } from "react-native";
-import { BlurView } from "expo-blur";
+import DateTimePicker, {
+	type DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+	KeyboardAvoidingView,
+	Modal,
+	Platform,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	TextInput,
+} from "react-native";
+import Animated, {
+	useAnimatedStyle,
+	useSharedValue,
+	withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
-import type { MonthlyCostItem, UpdateTransactionInput } from "@domain/chat";
+import type {
+	MonthlyCostItem,
+	TransactionType,
+	UpdateTransactionInput,
+} from "@domain/chat";
+import { tagStore } from "@store/tagStore";
 import { theme } from "@theme/theme";
 import {
 	currencyDigitsToNumber,
 	extractCurrencyDigits,
 	formatCurrencyFromDigits,
 } from "@utils/currencyInput";
+import { DEFAULT_TAGS, splitCustomTags } from "@utils/defaultTags";
+import {
+	formatApiDate,
+	parseApiDateTime,
+	toApiLocalDateTime,
+} from "@utils/parseApiDateTime";
 
 const HANDLE_WIDTH = theme.spacing.s40;
 const HANDLE_HEIGHT = theme.spacing.s4;
@@ -20,6 +46,7 @@ const FIELD_MIN_HEIGHT = theme.spacing.s56;
 const CHIP_DOT_SIZE = theme.spacing.s8;
 const CALENDAR_ICON_SIZE = theme.spacing.s18;
 const ICON_STROKE_WIDTH = 2;
+const SHEET_ANIMATION_MS = 220;
 
 type EntrySummaryModalProps = {
 	entry: MonthlyCostItem | null;
@@ -28,29 +55,15 @@ type EntrySummaryModalProps = {
 	onSave: (input: UpdateTransactionInput) => Promise<void>;
 };
 
-function formatEntryDate(value?: string): string {
-	if (!value) {
-		return "—";
-	}
-
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) {
-		return "—";
-	}
-
-	return new Intl.DateTimeFormat("pt-BR", {
-		day: "2-digit",
-		month: "2-digit",
-		year: "numeric",
-	}).format(date);
-}
-
 type SummaryFieldProps = {
 	label: string;
 	value: string;
 	onChangeText?: (value: string) => void;
 	editable?: boolean;
+	keyboardType?: "default" | "decimal-pad" | "number-pad";
 	trailing?: ReactNode;
+	onPress?: () => void;
+	multiline?: boolean;
 };
 
 function SummaryField({
@@ -58,46 +71,61 @@ function SummaryField({
 	value,
 	onChangeText,
 	editable = false,
+	keyboardType = "default",
 	trailing,
+	onPress,
+	multiline = false,
 }: SummaryFieldProps) {
+	const content = (
+		<Box
+			alignItems={multiline ? "flex-start" : "center"}
+			backgroundColor="surface"
+			borderRadius="s16"
+			flexDirection="row"
+			justifyContent="space-between"
+			minHeight={FIELD_MIN_HEIGHT}
+			paddingHorizontal="s16"
+			paddingVertical="s14"
+			style={{
+				borderColor: theme.colors.border,
+				borderWidth: 1,
+			}}
+		>
+			{editable ? (
+				<TextInput
+					keyboardType={keyboardType}
+					multiline={multiline}
+					onChangeText={onChangeText}
+					placeholderTextColor={theme.colors.neutral__06}
+					style={[styles.fieldInput, multiline ? styles.multilineInput : null]}
+					value={value}
+				/>
+			) : (
+				<Text
+					color="textPrimary"
+					fontWeight="medium"
+					preset="body_14/20"
+					style={{ flex: 1, paddingRight: theme.spacing.s8 }}
+				>
+					{value}
+				</Text>
+			)}
+			{trailing}
+		</Box>
+	);
+
 	return (
 		<Box gap="s8">
 			<Text color="textSecondary" fontWeight="semibold" preset="body_12/14">
 				{label}
 			</Text>
-			<Box
-				alignItems="center"
-				backgroundColor="surface"
-				borderRadius="s16"
-				flexDirection="row"
-				justifyContent="space-between"
-				minHeight={FIELD_MIN_HEIGHT}
-				paddingHorizontal="s16"
-				paddingVertical="s14"
-				style={{
-					borderColor: theme.colors.border,
-					borderWidth: 1,
-				}}
-			>
-				{editable ? (
-					<TextInput
-						onChangeText={onChangeText}
-						placeholderTextColor={theme.colors.neutral__06}
-						style={styles.fieldInput}
-						value={value}
-					/>
-				) : (
-					<Text
-						color="textPrimary"
-						fontWeight="medium"
-						preset="body_14/20"
-						style={{ flex: 1, paddingRight: theme.spacing.s8 }}
-					>
-						{value}
-					</Text>
-				)}
-				{trailing}
-			</Box>
+			{onPress ? (
+				<TouchableOpacityBox accessibilityRole="button" onPress={onPress}>
+					{content}
+				</TouchableOpacityBox>
+			) : (
+				content
+			)}
 		</Box>
 	);
 }
@@ -110,41 +138,72 @@ export function EntrySummaryModal({
 }: EntrySummaryModalProps) {
 	const insets = useSafeAreaInsets();
 	const visible = Boolean(entry);
-	const category = entry?.tags[0]?.trim() || "Outros";
+	const storeTags = tagStore((state) => state.tags);
+	const availableTags = useMemo(() => {
+		const custom = splitCustomTags(storeTags);
+		const merged = [...DEFAULT_TAGS.map((tag) => tag.name), ...custom];
+		return [...new Set(merged.map((tag) => tag.trim()).filter(Boolean))];
+	}, [storeTags]);
+
 	const [title, setTitle] = useState("");
 	const [priceDigits, setPriceDigits] = useState("");
 	const [description, setDescription] = useState("");
+	const [selectedTag, setSelectedTag] = useState("Outros");
+	const [transactionType, setTransactionType] =
+		useState<TransactionType>("EXPENSE");
+	const [spentDate, setSpentDate] = useState<Date>(new Date());
+	const [showDatePicker, setShowDatePicker] = useState(false);
 	const [isSaving, setIsSaving] = useState(false);
 	const [errorMessage, setErrorMessage] = useState("");
+	const [successVisible, setSuccessVisible] = useState(false);
+
+	const sheetTranslateY = useSharedValue(40);
+	const overlayOpacity = useSharedValue(0);
 
 	useEffect(() => {
 		if (!entry) {
+			sheetTranslateY.value = 40;
+			overlayOpacity.value = 0;
 			return;
 		}
 
 		setTitle(entry.title);
 		setPriceDigits(String(Math.round(entry.price * 100)));
 		setDescription(entry.description ?? "");
+		setSelectedTag(entry.tags[0]?.trim() || "Outros");
+		setTransactionType(entry.type === "INCOME" ? "INCOME" : "EXPENSE");
+		setSpentDate(parseApiDateTime(entry.spentDate) ?? new Date());
 		setErrorMessage("");
-	}, [entry]);
+		setShowDatePicker(false);
+		setSuccessVisible(false);
 
-	const closeModal = async () => {
-		if (!entry || isSaving) {
+		overlayOpacity.value = withTiming(1, { duration: SHEET_ANIMATION_MS });
+		sheetTranslateY.value = withTiming(0, { duration: SHEET_ANIMATION_MS });
+	}, [entry, overlayOpacity, sheetTranslateY]);
+
+	const sheetStyle = useAnimatedStyle(() => ({
+		transform: [{ translateY: sheetTranslateY.value }],
+	}));
+
+	const overlayStyle = useAnimatedStyle(() => ({
+		opacity: overlayOpacity.value,
+	}));
+
+	const handleCancel = () => {
+		if (isSaving) {
+			return;
+		}
+		onClose();
+	};
+
+	const handleSave = async () => {
+		if (!entry?.id || isSaving) {
 			return;
 		}
 
 		const nextPrice = currencyDigitsToNumber(priceDigits);
 		const nextTitle = title.trim();
 		const nextDescription = description.trim();
-		const changed =
-			nextTitle !== entry.title ||
-			nextPrice !== entry.price ||
-			nextDescription !== (entry.description ?? "").trim();
-
-		if (!changed || !entry.id) {
-			onClose();
-			return;
-		}
 
 		if (!nextTitle || nextPrice <= 0) {
 			setErrorMessage("Informe título e valor para salvar.");
@@ -160,10 +219,15 @@ export function EntrySummaryModal({
 				title: nextTitle,
 				description: nextDescription,
 				price: nextPrice,
-				spentDate: entry.spentDate,
-				tags: entry.tags,
+				spentDate: toApiLocalDateTime(spentDate),
+				tags: [selectedTag],
+				type: transactionType,
 			});
-			onClose();
+			setSuccessVisible(true);
+			setTimeout(() => {
+				setSuccessVisible(false);
+				onClose();
+			}, 900);
 		} catch (error) {
 			setErrorMessage(
 				error instanceof Error
@@ -175,165 +239,325 @@ export function EntrySummaryModal({
 		}
 	};
 
+	const onDateChange = (event: DateTimePickerEvent, date?: Date) => {
+		if (Platform.OS === "android") {
+			setShowDatePicker(false);
+		}
+
+		if (event.type === "dismissed" || !date) {
+			return;
+		}
+
+		setSpentDate(date);
+	};
+
 	return (
-		<Modal
-			animationType="slide"
-			onRequestClose={() => {
-				void closeModal();
-			}}
-			statusBarTranslucent
-			transparent
-			visible={visible}
-		>
-			<Box flex={1} justifyContent="flex-end">
-				<Pressable
-					onPress={() => {
-						void closeModal();
-					}}
-					style={StyleSheet.absoluteFill}
+		<>
+			<Modal
+				animationType="none"
+				onRequestClose={handleCancel}
+				statusBarTranslucent
+				transparent
+				visible={visible}
+			>
+				<KeyboardAvoidingView
+					behavior={Platform.OS === "ios" ? "padding" : undefined}
+					style={styles.flex}
 				>
-					<BlurView
-						intensity={28}
-						style={StyleSheet.absoluteFill}
-						tint="dark"
-					/>
-					<Box
-						pointerEvents="none"
-						style={[
-							StyleSheet.absoluteFill,
-							{ backgroundColor: "rgba(9, 34, 56, 0.28)" },
-						]}
-					/>
-				</Pressable>
+					<Box flex={1} justifyContent="flex-end">
+						<Animated.View style={[StyleSheet.absoluteFill, overlayStyle]}>
+							<Pressable onPress={handleCancel} style={StyleSheet.absoluteFill}>
+								<Box
+									style={[
+										StyleSheet.absoluteFill,
+										{ backgroundColor: "rgba(9, 34, 56, 0.45)" },
+									]}
+								/>
+							</Pressable>
+						</Animated.View>
 
-				<Box
-					backgroundColor="surface"
-					borderTopLeftRadius="s28"
-					borderTopRightRadius="s28"
-					gap="s20"
-					paddingHorizontal="s20"
-					paddingTop="s12"
-					style={{ paddingBottom: Math.max(insets.bottom, theme.spacing.s24) }}
-				>
-					<Box alignItems="center" marginBottom="s4">
-						<Box
-							backgroundColor="border"
-							borderRadius="s50"
-							height={HANDLE_HEIGHT}
-							width={HANDLE_WIDTH}
-						/>
-					</Box>
+						<Animated.View style={sheetStyle}>
+							<Box
+								backgroundColor="surface"
+								borderTopLeftRadius="s28"
+								borderTopRightRadius="s28"
+								gap="s16"
+								maxHeight="92%"
+								paddingHorizontal="s20"
+								paddingTop="s12"
+								style={{
+									paddingBottom: Math.max(insets.bottom, theme.spacing.s24),
+								}}
+							>
+								<Box alignItems="center" marginBottom="s4">
+									<Box
+										backgroundColor="border"
+										borderRadius="s50"
+										height={HANDLE_HEIGHT}
+										width={HANDLE_WIDTH}
+									/>
+								</Box>
 
-					<Box
-						alignItems="center"
-						flexDirection="row"
-						justifyContent="space-between"
-					>
-						<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
-							Resumo do lançamento
-						</Text>
-						<TouchableOpacityBox
-							accessibilityLabel="Fechar"
-							accessibilityRole="button"
-							alignItems="center"
-							height={theme.spacing.s40}
-							justifyContent="center"
-							onPress={() => {
-								void closeModal();
-							}}
-							width={theme.spacing.s40}
-						>
-							<Icon
-								color="textSecondary"
-								icon="X"
-								size={theme.spacing.s20}
-								strokeWidth={ICON_STROKE_WIDTH}
-							/>
-						</TouchableOpacityBox>
-					</Box>
-
-					{entry ? (
-						<Box gap="s16">
-							<SummaryField
-								editable
-								label="TÍTULO"
-								onChangeText={setTitle}
-								value={title}
-							/>
-							<SummaryField
-								editable
-								label="VALOR (R$)"
-								onChangeText={(value) =>
-									setPriceDigits(extractCurrencyDigits(value))
-								}
-								value={
-									priceDigits ? formatCurrencyFromDigits(priceDigits) : ""
-								}
-							/>
-
-							<Box gap="s8">
-								<Text
-									color="textSecondary"
-									fontWeight="semibold"
-									preset="body_12/14"
-								>
-									CATEGORIA
-								</Text>
 								<Box
 									alignItems="center"
-									alignSelf="flex-start"
-									borderRadius="s50"
 									flexDirection="row"
-									gap="s8"
-									paddingHorizontal="s14"
-									paddingVertical="s10"
-									style={{ backgroundColor: categoryColor }}
+									justifyContent="space-between"
 								>
-									<Box
-										backgroundColor="white"
-										borderRadius="s50"
-										height={CHIP_DOT_SIZE}
-										width={CHIP_DOT_SIZE}
-									/>
-									<Text color="white" fontWeight="semibold" preset="body_14/20">
-										{category}
+									<Text
+										color="textPrimary"
+										fontWeight="bold"
+										preset="headline_20/25"
+									>
+										Resumo do lançamento
 									</Text>
+									<Box flexDirection="row" gap="s4">
+										<TouchableOpacityBox
+											accessibilityLabel="Cancelar"
+											accessibilityRole="button"
+											alignItems="center"
+											height={theme.spacing.s40}
+											justifyContent="center"
+											onPress={handleCancel}
+											width={theme.spacing.s40}
+										>
+											<Icon
+												color="textSecondary"
+												icon="X"
+												size={theme.spacing.s20}
+												strokeWidth={ICON_STROKE_WIDTH}
+											/>
+										</TouchableOpacityBox>
+										<TouchableOpacityBox
+											accessibilityLabel="Confirmar"
+											accessibilityRole="button"
+											alignItems="center"
+											backgroundColor="success"
+											borderRadius="s50"
+											height={theme.spacing.s40}
+											justifyContent="center"
+											onPress={() => {
+												void handleSave();
+											}}
+											width={theme.spacing.s40}
+										>
+											<Icon
+												color="white"
+												icon="Check"
+												size={theme.spacing.s20}
+												strokeWidth={ICON_STROKE_WIDTH}
+											/>
+										</TouchableOpacityBox>
+									</Box>
 								</Box>
+
+								{entry ? (
+									<ScrollView
+										keyboardShouldPersistTaps="handled"
+										showsVerticalScrollIndicator={false}
+									>
+										<Box gap="s16" paddingBottom="s8">
+											<Box flexDirection="row" gap="s8">
+												{(
+													[
+														{ id: "EXPENSE", label: "Saída" },
+														{ id: "INCOME", label: "Entrada" },
+													] as const
+												).map((option) => (
+													<TouchableOpacityBox
+														key={option.id}
+														alignItems="center"
+														backgroundColor={
+															transactionType === option.id
+																? "primary"
+																: "surfaceMuted"
+														}
+														borderRadius="s50"
+														flex={1}
+														onPress={() => setTransactionType(option.id)}
+														paddingVertical="s12"
+													>
+														<Text
+															color={
+																transactionType === option.id
+																	? "white"
+																	: "textPrimary"
+															}
+															fontWeight="semibold"
+															preset="body_14/20"
+														>
+															{option.label}
+														</Text>
+													</TouchableOpacityBox>
+												))}
+											</Box>
+
+											<SummaryField
+												editable
+												label="TÍTULO"
+												onChangeText={setTitle}
+												value={title}
+											/>
+											<SummaryField
+												editable
+												keyboardType="decimal-pad"
+												label="VALOR (R$)"
+												onChangeText={(value) =>
+													setPriceDigits(extractCurrencyDigits(value))
+												}
+												value={
+													priceDigits
+														? formatCurrencyFromDigits(priceDigits)
+														: ""
+												}
+											/>
+
+											<Box gap="s8">
+												<Text
+													color="textSecondary"
+													fontWeight="semibold"
+													preset="body_12/14"
+												>
+													CATEGORIA
+												</Text>
+												<ScrollView
+													horizontal
+													showsHorizontalScrollIndicator={false}
+												>
+													<Box flexDirection="row" gap="s8">
+														{availableTags.map((tag) => {
+															const selected = selectedTag === tag;
+															return (
+																<TouchableOpacityBox
+																	key={tag}
+																	alignItems="center"
+																	borderRadius="s50"
+																	flexDirection="row"
+																	gap="s8"
+																	onPress={() => setSelectedTag(tag)}
+																	paddingHorizontal="s14"
+																	paddingVertical="s10"
+																	style={{
+																		backgroundColor: selected
+																			? categoryColor
+																			: theme.colors.surfaceMuted,
+																	}}
+																>
+																	{selected ? (
+																		<Box
+																			backgroundColor="white"
+																			borderRadius="s50"
+																			height={CHIP_DOT_SIZE}
+																			width={CHIP_DOT_SIZE}
+																		/>
+																	) : null}
+																	<Text
+																		color={selected ? "white" : "textPrimary"}
+																		fontWeight="semibold"
+																		preset="body_14/20"
+																	>
+																		{tag}
+																	</Text>
+																</TouchableOpacityBox>
+															);
+														})}
+													</Box>
+												</ScrollView>
+											</Box>
+
+											<SummaryField
+												label="DATA"
+												onPress={() => setShowDatePicker((current) => !current)}
+												trailing={
+													<Icon
+														color="neutral__06"
+														icon="Calendar"
+														size={CALENDAR_ICON_SIZE}
+														strokeWidth={ICON_STROKE_WIDTH}
+													/>
+												}
+												value={formatApiDate(toApiLocalDateTime(spentDate))}
+											/>
+
+											{showDatePicker ? (
+												<DateTimePicker
+													display={Platform.OS === "ios" ? "spinner" : "default"}
+													locale="pt-BR"
+													mode="date"
+													onChange={onDateChange}
+													value={spentDate}
+												/>
+											) : null}
+
+											<SummaryField
+												editable
+												label="DESCRIÇÃO"
+												multiline
+												onChangeText={setDescription}
+												value={description}
+											/>
+
+											{errorMessage ? (
+												<Text
+													color="error"
+													fontWeight="medium"
+													preset="body_12/14"
+												>
+													{errorMessage}
+												</Text>
+											) : null}
+
+											{isSaving ? (
+												<Text
+													color="textSecondary"
+													fontWeight="medium"
+													preset="body_12/14"
+												>
+													Salvando...
+												</Text>
+											) : null}
+										</Box>
+									</ScrollView>
+								) : null}
 							</Box>
+						</Animated.View>
+					</Box>
+				</KeyboardAvoidingView>
+			</Modal>
 
-							<SummaryField
-								label="DATA"
-								trailing={
-									<Icon
-										color="neutral__06"
-										icon="Calendar"
-										size={CALENDAR_ICON_SIZE}
-										strokeWidth={ICON_STROKE_WIDTH}
-									/>
-								}
-								value={formatEntryDate(entry.spentDate)}
-							/>
-
-							<SummaryField
-								editable
-								label="DESCRIÇÃO"
-								onChangeText={setDescription}
-								value={description}
-							/>
-							{errorMessage ? (
-								<Text color="error" fontWeight="medium" preset="body_12/14">
-									{errorMessage}
-								</Text>
-							) : null}
-						</Box>
-					) : null}
+			<Modal
+				animationType="fade"
+				transparent
+				visible={successVisible}
+			>
+				<Box
+					alignItems="center"
+					flex={1}
+					justifyContent="center"
+					style={{ backgroundColor: "rgba(9, 34, 56, 0.35)" }}
+				>
+					<Box
+						alignItems="center"
+						backgroundColor="surface"
+						borderRadius="s20"
+						gap="s12"
+						paddingHorizontal="s24"
+						paddingVertical="s20"
+					>
+						<Icon color="success" icon="Check" size={28} strokeWidth={2} />
+						<Text color="textPrimary" fontWeight="semibold" preset="body_14/20">
+							Lançamento atualizado
+						</Text>
+					</Box>
 				</Box>
-			</Box>
-		</Modal>
+			</Modal>
+		</>
 	);
 }
 
 const styles = StyleSheet.create({
+	flex: {
+		flex: 1,
+	},
 	fieldInput: {
 		flex: 1,
 		color: theme.colors.textPrimary,
@@ -342,5 +566,9 @@ const styles = StyleSheet.create({
 		lineHeight: 20,
 		padding: 0,
 		paddingRight: theme.spacing.s8,
+	},
+	multilineInput: {
+		minHeight: theme.spacing.s64,
+		textAlignVertical: "top",
 	},
 });

@@ -15,6 +15,10 @@ import type {
 	TransactionSuggestion,
 } from "@domain/chat";
 import { chatService } from "@services/chat.service";
+import {
+	formatApiClockTime,
+	parseApiDateTime,
+} from "@utils/parseApiDateTime";
 
 const AUDIO_MIME_TYPE = "audio/mp4";
 /** Página inicial ao abrir o chat. Refresh carrega page+1, page+2… */
@@ -27,16 +31,7 @@ function formatClockTime(date = new Date()): string {
 }
 
 function formatClockTimeFromIso(value?: string): string | undefined {
-	if (!value) {
-		return undefined;
-	}
-
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) {
-		return undefined;
-	}
-
-	return formatClockTime(date);
+	return formatApiClockTime(value) ?? undefined;
 }
 
 function formatDurationLabel(durationMillis: number): string {
@@ -53,12 +48,8 @@ function createMessageId(): string {
 }
 
 function historyItemSortTime(item: CostHistoryItem): number {
-	if (!item.date) {
-		return 0;
-	}
-
-	const time = new Date(item.date).getTime();
-	return Number.isNaN(time) ? 0 : time;
+	const date = parseApiDateTime(item.date);
+	return date?.getTime() ?? 0;
 }
 
 /** Converte itens do histórico em bolhas (usuário + card de gasto), ordem cronológica. */

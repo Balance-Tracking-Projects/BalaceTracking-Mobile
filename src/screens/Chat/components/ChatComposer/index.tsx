@@ -61,6 +61,7 @@ export function ChatComposer({
 				<ScrollView
 					horizontal
 					keyboardShouldPersistTaps="handled"
+					nestedScrollEnabled
 					showsHorizontalScrollIndicator={false}
 					contentContainerStyle={{
 						gap: theme.spacing.s8,
@@ -96,24 +97,6 @@ export function ChatComposer({
 				paddingHorizontal="s10"
 				paddingVertical="s8"
 			>
-				<TouchableOpacityBox
-					accessibilityLabel="Anexar"
-					accessibilityRole="button"
-					alignItems="center"
-					backgroundColor="midnight"
-					borderRadius="s50"
-					height={ACTION_SIZE}
-					justifyContent="center"
-					width={ACTION_SIZE}
-				>
-					<Icon
-						color="white"
-						icon="Plus"
-						size={ICON_SIZE}
-						strokeWidth={ICON_STROKE_WIDTH}
-					/>
-				</TouchableOpacityBox>
-
 				<Box flex={1} justifyContent="center" minHeight={ACTION_SIZE}>
 					<InputBox
 						color="white"

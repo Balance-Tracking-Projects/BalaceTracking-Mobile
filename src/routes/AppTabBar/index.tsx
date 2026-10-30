@@ -1,4 +1,3 @@
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -26,7 +25,7 @@ const $shadowStyle = {
 	elevation: 12,
 };
 
-export function AppTabBar(_props?: BottomTabBarProps) {
+export function AppTabBar() {
 	const { bottom } = useSafeAreaInsets();
 	const { width: windowWidth } = useWindowDimensions();
 	const tabBarWidth = Math.round(windowWidth * TAB_BAR_WIDTH_RATIO);
