@@ -8,6 +8,7 @@ import { Text } from "@components/Text";
 import { useCosts } from "@hooks/useCosts";
 import type { TAppTabCompositeNavigationProp } from "@routes/types";
 import { entryHighlightStore } from "@store/entryHighlightStore";
+import { tabPageStore } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
 import { parseApiDateTime } from "@utils/parseApiDateTime";
 
@@ -57,11 +58,19 @@ export function GastosSession() {
 		formatCurrency,
 	} = useCosts();
 	const navigation = useNavigation<TAppTabCompositeNavigationProp>();
+	const activePage = tabPageStore((state) => state.activePage);
 	const shouldReloadBudgetOnFocusRef = useRef(false);
 	const scrollRef = useRef<ScrollView>(null);
+	const reloadRef = useRef(reload);
+	const reloadBudgetRef = useRef(reloadBudget);
+	/** Evita refetch no mount (useCosts já carrega); só ao entrar na aba Gastos. */
+	const previousPageRef = useRef(activePage);
 	const highlightRequestId = entryHighlightStore((state) => state.requestId);
 	const [selectedDay, setSelectedDay] = useState<number | null>(null);
 	const [hideValues, setHideValues] = useState(false);
+
+	reloadRef.current = reload;
+	reloadBudgetRef.current = reloadBudget;
 
 	useEffect(() => {
 		setSelectedDay(null);
@@ -73,7 +82,7 @@ export function GastosSession() {
 		}
 		setMode("month");
 		setSelectedDay(null);
-		void reload();
+		void reloadRef.current();
 		// Só reage ao pedido de highlight — `reload`/`setMode` mudam a cada render.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [highlightRequestId]);
@@ -85,16 +94,37 @@ export function GastosSession() {
 		});
 	}, []);
 
+	useEffect(() => {
+		const enteredGastos =
+			activePage === "gastos" && previousPageRef.current !== "gastos";
+		previousPageRef.current = activePage;
+
+		if (!enteredGastos) {
+			return;
+		}
+
+		setSelectedDay(null);
+		void reloadRef.current();
+
+		if (shouldReloadBudgetOnFocusRef.current) {
+			shouldReloadBudgetOnFocusRef.current = false;
+			void reloadBudgetRef.current();
+		}
+	}, [activePage]);
+
 	useFocusEffect(
 		useCallback(() => {
-			setSelectedDay(null);
-			void reload();
-
-			if (shouldReloadBudgetOnFocusRef.current) {
-				shouldReloadBudgetOnFocusRef.current = false;
-				void reloadBudget();
+			// Retorno de stack (orçamento etc.) com a aba Gastos já ativa.
+			if (tabPageStore.getState().activePage !== "gastos") {
+				return;
 			}
-		}, [reload, reloadBudget]),
+			if (!shouldReloadBudgetOnFocusRef.current) {
+				return;
+			}
+			shouldReloadBudgetOnFocusRef.current = false;
+			void reloadRef.current();
+			void reloadBudgetRef.current();
+		}, []),
 	);
 
 	const openMonthlyBudget = useCallback(() => {

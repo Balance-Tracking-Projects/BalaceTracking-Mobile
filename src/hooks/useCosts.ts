@@ -184,8 +184,8 @@ export function useCosts() {
 		[],
 	);
 
-	/** Pull-to-refresh: recarrega o período selecionado. */
-	const refreshCosts = useCallback(async () => {
+	/** Recarrega o período selecionado (pull-to-refresh / focus / highlight). */
+	const reload = useCallback(async () => {
 		await loadCosts(mode, month, year);
 	}, [loadCosts, mode, month, year]);
 
@@ -322,9 +322,9 @@ export function useCosts() {
 		budgetLimitLabel: budgetLimit ? formatCurrency(budgetLimit) : undefined,
 		budgetProgress,
 		budgetPercentLabel,
-		reload: () => loadCosts(mode, month, year),
+		reload,
 		reloadBudget,
-		refreshCosts,
+		refreshCosts: reload,
 		formatCurrency,
 		loadSuggestions: () => chatService.listTransactionSuggestions(),
 		updateEntry: (input: UpdateTransactionInput) =>
