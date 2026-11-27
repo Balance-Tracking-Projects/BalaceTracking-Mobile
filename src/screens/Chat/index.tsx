@@ -87,20 +87,22 @@ export function Chat() {
 	} = useChat();
 
 	const activePage = tabPageStore((state) => state.activePage);
+	const cancelRecordingRef = useRef(cancelRecording);
+	cancelRecordingRef.current = cancelRecording;
 
 	useFocusEffect(
 		useCallback(() => {
 			return () => {
-				void cancelRecording();
+				void cancelRecordingRef.current();
 			};
-		}, [cancelRecording]),
+		}, []),
 	);
 
 	useEffect(() => {
 		if (activePage !== "chat") {
-			void cancelRecording();
+			void cancelRecordingRef.current();
 		}
-	}, [activePage, cancelRecording]);
+	}, [activePage]);
 
 	const scrollToLatest = useCallback((animated = false) => {
 		requestAnimationFrame(() => {

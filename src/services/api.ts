@@ -39,7 +39,7 @@ export const apiConfig = axios.create({
 });
 
 export function setApiBaseUrl(newBaseUrl: string) {
-	apiConfig.defaults.baseURL = newBaseUrl;
+	apiConfig.defaults.baseURL = newBaseUrl.replace(/\/+$/, "");
 }
 
 export function setAccessToken(accessToken: string | null) {

@@ -353,8 +353,17 @@ export function useChat() {
 		setMessages,
 	]);
 
+	const isRecordingSessionRef = useRef(false);
+	const stopAfterStartRef = useRef(false);
+	const cancelAfterStartRef = useRef(false);
+
 	const startRecording = useCallback(async () => {
-		if (isSubmitting || recorderState.isRecording || pendingAudio) {
+		if (
+			isSubmitting ||
+			isRecordingSessionRef.current ||
+			recorderState.isRecording ||
+			pendingAudio
+		) {
 			return;
 		}
 
@@ -362,6 +371,9 @@ export function useChat() {
 		if (!granted) {
 			return;
 		}
+
+		stopAfterStartRef.current = false;
+		cancelAfterStartRef.current = false;
 
 		try {
 			setErrorMessage(null);
@@ -371,7 +383,50 @@ export function useChat() {
 			});
 			await recorder.prepareToRecordAsync();
 			recorder.record();
+			isRecordingSessionRef.current = true;
+
+			if (cancelAfterStartRef.current) {
+				cancelAfterStartRef.current = false;
+				stopAfterStartRef.current = false;
+				try {
+					await recorder.stop();
+				} catch {
+					// ignore
+				} finally {
+					isRecordingSessionRef.current = false;
+					setPendingAudio(null);
+					await setAudioModeAsync({
+						allowsRecording: false,
+						playsInSilentMode: true,
+					}).catch(() => undefined);
+				}
+				return;
+			}
+
+			if (stopAfterStartRef.current) {
+				stopAfterStartRef.current = false;
+				try {
+					await recorder.stop();
+					const uri = recorder.uri;
+					if (uri) {
+						setPendingAudio({
+							uri,
+							durationMillis: 0,
+							durationLabel: formatDurationLabel(0),
+						});
+					}
+				} catch {
+					setErrorMessage("Não foi possível finalizar a gravação.");
+				} finally {
+					isRecordingSessionRef.current = false;
+					await setAudioModeAsync({
+						allowsRecording: false,
+						playsInSilentMode: true,
+					}).catch(() => undefined);
+				}
+			}
 		} catch {
+			isRecordingSessionRef.current = false;
 			setErrorMessage("Não foi possível iniciar a gravação.");
 			Alert.alert("Áudio", "Não foi possível iniciar a gravação.");
 		}
@@ -384,7 +439,12 @@ export function useChat() {
 	]);
 
 	const stopRecording = useCallback(async () => {
-		if (!recorderState.isRecording || isSubmitting) {
+		if (isSubmitting) {
+			return;
+		}
+
+		if (!isRecordingSessionRef.current && !recorderState.isRecording) {
+			stopAfterStartRef.current = true;
 			return;
 		}
 
@@ -394,6 +454,7 @@ export function useChat() {
 
 		try {
 			await recorder.stop();
+			isRecordingSessionRef.current = false;
 			const uri = recorder.uri;
 
 			if (!uri) {
@@ -406,6 +467,7 @@ export function useChat() {
 				durationLabel: formatDurationLabel(durationMillis),
 			});
 		} catch {
+			isRecordingSessionRef.current = false;
 			setErrorMessage("Não foi possível finalizar a gravação.");
 			Alert.alert("Áudio", "Não foi possível finalizar a gravação.");
 		} finally {
@@ -422,7 +484,8 @@ export function useChat() {
 	}, []);
 
 	const cancelRecording = useCallback(async () => {
-		if (!recorderState.isRecording) {
+		if (!isRecordingSessionRef.current && !recorderState.isRecording) {
+			cancelAfterStartRef.current = true;
 			setPendingAudio(null);
 			return;
 		}
@@ -432,6 +495,9 @@ export function useChat() {
 		} catch {
 			// descarta mesmo se stop falhar
 		} finally {
+			isRecordingSessionRef.current = false;
+			stopAfterStartRef.current = false;
+			cancelAfterStartRef.current = false;
 			setPendingAudio(null);
 			setErrorMessage(null);
 			await setAudioModeAsync({

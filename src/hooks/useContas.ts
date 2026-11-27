@@ -110,19 +110,15 @@ export function useContas() {
 		);
 	}, [items]);
 
-	const activeItems = useMemo(
-		() => items.filter((item) => item.isActiveThisMonth),
+	/** "Todas as contas" lista tudo (inclui SELECTED_MONTHS fora do mês atual). */
+	const fixedItems = useMemo(
+		() => items.filter((item) => item.amountType === "FIXED"),
 		[items],
 	);
 
-	const fixedItems = useMemo(
-		() => activeItems.filter((item) => item.amountType === "FIXED"),
-		[activeItems],
-	);
-
 	const variableItems = useMemo(
-		() => activeItems.filter((item) => item.amountType === "VARIABLE"),
-		[activeItems],
+		() => items.filter((item) => item.amountType === "VARIABLE"),
+		[items],
 	);
 
 	const getById = useCallback(

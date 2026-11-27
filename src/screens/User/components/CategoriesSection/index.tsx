@@ -11,44 +11,42 @@ type CategoriesSectionProps = {
 	onManageCategories: () => void;
 };
 
+/** @deprecated Preferências migraram para `User` (SettingsSection). Mantido por compat. */
 export function CategoriesSection({
 	errorMessage,
 	onManageCategories,
 }: CategoriesSectionProps) {
 	return (
 		<Box gap="s8">
-			<TouchableOpacityBox
-				accessibilityLabel="Gerenciar categorias"
-				accessibilityRole="button"
-				activeOpacity={0.85}
-				alignItems="center"
+			<Box
 				backgroundColor="surface"
 				borderColor="border"
-				borderRadius="s20"
+				borderRadius="s16"
 				borderWidth={1}
-				flexDirection="row"
-				justifyContent="space-between"
-				onPress={onManageCategories}
-				paddingHorizontal="s20"
-				paddingVertical="s16"
-				style={{
-					shadowColor: theme.colors.black,
-					shadowOffset: { width: 0, height: 2 },
-					shadowOpacity: 0.06,
-					shadowRadius: 6,
-					elevation: 2,
-				}}
+				overflow="hidden"
 			>
-				<Text color="textPrimary" fontWeight="medium" preset="body_14/20">
-					Gerenciar categorias
-				</Text>
-				<Icon
-					color="textSecondary"
-					icon="ChevronRight"
-					size={ROW_ICON_SIZE}
-					strokeWidth={ICON_STROKE_WIDTH}
-				/>
-			</TouchableOpacityBox>
+				<TouchableOpacityBox
+					accessibilityLabel="Gerenciar categorias"
+					accessibilityRole="button"
+					activeOpacity={0.85}
+					alignItems="center"
+					flexDirection="row"
+					justifyContent="space-between"
+					onPress={onManageCategories}
+					paddingHorizontal="s16"
+					paddingVertical="s14"
+				>
+					<Text color="textPrimary" fontWeight="medium" preset="body_14/20">
+						Gerenciar categorias
+					</Text>
+					<Icon
+						color="neutral__06"
+						icon="ChevronRight"
+						size={ROW_ICON_SIZE}
+						strokeWidth={ICON_STROKE_WIDTH}
+					/>
+				</TouchableOpacityBox>
+			</Box>
 
 			{errorMessage ? (
 				<Text color="error" fontWeight="medium" preset="body_12/14">

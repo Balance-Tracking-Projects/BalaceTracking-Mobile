@@ -126,6 +126,7 @@ export function AppPager() {
 				}}
 				pagingEnabled
 				ref={pagerRef}
+				scrollEnabled={false}
 				scrollEventThrottle={16}
 				showsHorizontalScrollIndicator={false}
 				style={{ flex: 1 }}

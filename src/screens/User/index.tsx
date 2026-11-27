@@ -12,7 +12,6 @@ import { useTags } from "@hooks/useTags";
 import type { TAppTabCompositeNavigationProp } from "@routes/types";
 import { theme } from "@theme/theme";
 
-import { CategoriesSection } from "./components/CategoriesSection";
 import {
 	UserHeaderSkeleton,
 	UserScreenSkeleton,
@@ -185,80 +184,105 @@ export function User() {
 									<SettingsRow label="Versão" value={version} />
 								</SettingsSection>
 
-								<CategoriesSection
-									errorMessage={tagsErrorMessage}
-									onManageCategories={() =>
-										navigation.navigate("manageCategories")
-									}
-								/>
+								<SettingsSection title="Preferências">
+									<TouchableOpacityBox
+										accessibilityLabel="Gerenciar categorias"
+										accessibilityRole="button"
+										activeOpacity={0.85}
+										alignItems="center"
+										flexDirection="row"
+										justifyContent="space-between"
+										onPress={() => navigation.navigate("manageCategories")}
+										paddingHorizontal="s16"
+										paddingVertical="s14"
+									>
+										<Text
+											color="textPrimary"
+											fontWeight="medium"
+											preset="body_14/20"
+										>
+											Gerenciar categorias
+										</Text>
+										<Icon
+											color="neutral__06"
+											icon="ChevronRight"
+											size={ROW_ICON_SIZE}
+											strokeWidth={ICON_STROKE_WIDTH}
+										/>
+									</TouchableOpacityBox>
+									<Box
+										backgroundColor="border"
+										height={1}
+										marginHorizontal="s16"
+									/>
+									<TouchableOpacityBox
+										accessibilityLabel="Orçamento mensal padrão"
+										accessibilityRole="button"
+										activeOpacity={0.85}
+										alignItems="center"
+										flexDirection="row"
+										justifyContent="space-between"
+										onPress={() =>
+											navigation.navigate("defaultMonthlyBudget")
+										}
+										paddingHorizontal="s16"
+										paddingVertical="s14"
+									>
+										<Text
+											color="textPrimary"
+											fontWeight="medium"
+											preset="body_14/20"
+										>
+											Orçamento mensal padrão
+										</Text>
+										<Icon
+											color="neutral__06"
+											icon="ChevronRight"
+											size={ROW_ICON_SIZE}
+											strokeWidth={ICON_STROKE_WIDTH}
+										/>
+									</TouchableOpacityBox>
+								</SettingsSection>
 
-								<TouchableOpacityBox
-									accessibilityLabel="Orçamento mensal padrão"
-									accessibilityRole="button"
-									activeOpacity={0.85}
-									alignItems="center"
+								{tagsErrorMessage ? (
+									<Text color="error" fontWeight="medium" preset="body_12/14">
+										{tagsErrorMessage}
+									</Text>
+								) : null}
+
+								<Box
 									backgroundColor="surface"
 									borderColor="border"
-									borderRadius="s20"
+									borderRadius="s16"
 									borderWidth={1}
-									flexDirection="row"
-									justifyContent="space-between"
-									onPress={() => navigation.navigate("defaultMonthlyBudget")}
-									paddingHorizontal="s20"
-									paddingVertical="s16"
+									overflow="hidden"
 								>
-									<Text
-										color="textPrimary"
-										fontWeight="medium"
-										preset="body_14/20"
+									<TouchableOpacityBox
+										accessibilityLabel="Sair da conta"
+										accessibilityRole="button"
+										activeOpacity={0.85}
+										alignItems="center"
+										flexDirection="row"
+										justifyContent="space-between"
+										onPress={signOut}
+										paddingHorizontal="s16"
+										paddingVertical="s14"
 									>
-										Orçamento mensal padrão
-									</Text>
-									<Icon
-										color="neutral__06"
-										icon="ChevronRight"
-										size={ROW_ICON_SIZE}
-										strokeWidth={ICON_STROKE_WIDTH}
-									/>
-								</TouchableOpacityBox>
-
-								<TouchableOpacityBox
-									accessibilityLabel="Sair da conta"
-									accessibilityRole="button"
-									activeOpacity={0.85}
-									alignItems="center"
-									backgroundColor="surface"
-									borderColor="border"
-									borderRadius="s20"
-									borderWidth={1}
-									flexDirection="row"
-									justifyContent="space-between"
-									marginTop="s4"
-									onPress={signOut}
-									paddingHorizontal="s20"
-									paddingVertical="s16"
-									style={{
-										shadowColor: theme.colors.black,
-										shadowOffset: { width: 0, height: 2 },
-										shadowOpacity: 0.06,
-										shadowRadius: 6,
-										elevation: 2,
-									}}
-								>
-									<Text
-										color="error"
-										fontWeight="medium"
-										preset="body_14/20"
-									>
-										Sair da conta
-									</Text>
-									<Icon
-										color="error"
-										icon="LogOut"
-										size={ROW_ICON_SIZE}
-										strokeWidth={ICON_STROKE_WIDTH}
-									/>
-								</TouchableOpacityBox>
+										<Text
+											color="error"
+											fontWeight="medium"
+											preset="body_14/20"
+										>
+											Sair da conta
+										</Text>
+										<Icon
+											color="error"
+											icon="LogOut"
+											size={ROW_ICON_SIZE}
+											strokeWidth={ICON_STROKE_WIDTH}
+										/>
+									</TouchableOpacityBox>
+								</Box>
 							</>
 						)}
 					</Box>

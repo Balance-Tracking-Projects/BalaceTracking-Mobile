@@ -24,7 +24,6 @@ const INPUT_PRESET = fontSizeMapper["body_14/20"];
 const INPUT_FONT_FAMILY = getFontFamily("medium");
 const QUICK_EXPENSE_AMOUNT_PLACEHOLDER = "__";
 const HOLD_SCALE = 1.18;
-const LONG_PRESS_MS = 180;
 
 function buildQuickExpenseDraft(title: string): {
 	text: string;
@@ -107,7 +106,7 @@ export function ChatComposer({
 		: hasText
 			? "Send"
 			: isRecording
-				? "Mic"
+				? "Square"
 				: "Mic";
 	const actionLabel = showPendingAudio
 		? "Enviar áudio"
@@ -299,11 +298,9 @@ export function ChatComposer({
 							height={ACTION_SIZE}
 							hitSlop={12}
 							justifyContent="center"
-							onLongPress={isMicMode ? handleMicPressIn : undefined}
 							onPress={isMicMode ? undefined : handleActionPress}
 							onPressIn={isMicMode ? handleMicPressIn : undefined}
 							onPressOut={isMicMode ? handleMicPressOut : undefined}
-							delayLongPress={LONG_PRESS_MS}
 							style={{ opacity: actionDisabled ? 0.5 : 1 }}
 							width={ACTION_SIZE}
 						>

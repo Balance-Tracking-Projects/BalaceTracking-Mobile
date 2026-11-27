@@ -226,18 +226,23 @@ export async function createFinancial(
 	}
 }
 
-/** Atualização — PATCH /customer/financial */
+/** Atualização — PATCH /customer/financial (fallback POST se a API local/ngrok não tiver PatchMapping). */
 export async function updateFinancial(
 	data: UpdateFinancialData,
 ): Promise<FinancialResult> {
+	const patchBody = {
+		...(data.salary !== undefined ? { salary: data.salary } : {}),
+		...(data.balance !== undefined ? { balance: data.balance } : {}),
+		...(data.defaultMonthlyBudget !== undefined
+			? { defaultMonthlyBudget: data.defaultMonthlyBudget }
+			: {}),
+	};
+
 	try {
-		const response = await apiConfig.patch<unknown>(CUSTOMER_FINANCIAL_PATH, {
-			...(data.salary !== undefined ? { salary: data.salary } : {}),
-			...(data.balance !== undefined ? { balance: data.balance } : {}),
-			...(data.defaultMonthlyBudget !== undefined
-				? { defaultMonthlyBudget: data.defaultMonthlyBudget }
-				: {}),
-		});
+		const response = await apiConfig.patch<unknown>(
+			CUSTOMER_FINANCIAL_PATH,
+			patchBody,
+		);
 
 		return {
 			message: getBackendMessage(
@@ -246,6 +251,23 @@ export async function updateFinancial(
 			),
 		};
 	} catch (error) {
+		const status = toApiError(error).response?.status;
+
+		if (status === 404 || status === 405) {
+			try {
+				const current = await getFinancial();
+				return await createFinancial({
+					salary: data.salary ?? current?.salary ?? 0,
+					balance: data.balance ?? current?.balance ?? 0,
+					defaultMonthlyBudget:
+						data.defaultMonthlyBudget ?? current?.defaultMonthlyBudget ?? 0,
+				});
+			} catch (fallbackError) {
+				recordServiceError("updateFinancial", fallbackError);
+				throw toServiceError(fallbackError);
+			}
+		}
+
 		recordServiceError("updateFinancial", error);
 		throw toServiceError(error);
 	}
