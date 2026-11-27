@@ -15,6 +15,7 @@ import type {
 	TransactionSuggestion,
 } from "@domain/chat";
 import { chatService } from "@services/chat.service";
+import { chatMessagesStore } from "@store/chatMessagesStore";
 import {
 	formatApiClockTime,
 	parseApiDateTime,
@@ -23,6 +24,12 @@ import {
 const AUDIO_MIME_TYPE = "audio/mp4";
 /** Página inicial ao abrir o chat. Refresh carrega page+1, page+2… */
 const INITIAL_HISTORY_PAGE = 0;
+
+export type PendingChatAudio = {
+	uri: string;
+	durationMillis: number;
+	durationLabel: string;
+};
 
 function formatClockTime(date = new Date()): string {
 	const hours = date.getHours().toString().padStart(2, "0");
@@ -52,6 +59,15 @@ function historyItemSortTime(item: CostHistoryItem): number {
 	return date?.getTime() ?? 0;
 }
 
+function isRedundantSuccessMessage(message?: string): boolean {
+	const normalized = message?.trim().toLowerCase() ?? "";
+	if (!normalized) {
+		return true;
+	}
+
+	return normalized.includes("processad") && normalized.includes("sucesso");
+}
+
 /** Converte itens do histórico em bolhas (usuário + card de gasto), ordem cronológica. */
 function mapHistoryItemsToMessages(items: CostHistoryItem[]): ChatUiMessage[] {
 	const sorted = [...items].sort(
@@ -65,7 +81,7 @@ function mapHistoryItemsToMessages(items: CostHistoryItem[]): ChatUiMessage[] {
 		const time = formatClockTimeFromIso(item.date);
 		const userText = item.message?.trim();
 
-		if (userText) {
+		if (userText && !isRedundantSuccessMessage(userText)) {
 			messages.push({
 				id: `history-user-${baseId}`,
 				role: "user",
@@ -102,9 +118,12 @@ function appendCostResponse(
 			id: createMessageId(),
 			role: "assistant",
 			type: "cost",
-			text: result.message || "Gasto processado com sucesso.",
 			cost: result.cost,
 		});
+		return;
+	}
+
+	if (isRedundantSuccessMessage(result.message)) {
 		return;
 	}
 
@@ -123,11 +142,20 @@ export function useChat() {
 	});
 	const recorderState = useAudioRecorderState(recorder);
 
+	const messages = chatMessagesStore((state) => state.messages);
+	const setMessages = chatMessagesStore((state) => state.setMessages);
+	const appendMessage = chatMessagesStore((state) => state.appendMessage);
+	const setHistoryLoaded = chatMessagesStore((state) => state.setHistoryLoaded);
+
 	const [draft, setDraft] = useState("");
 	const [suggestions, setSuggestions] = useState<TransactionSuggestion[]>([]);
-	const [messages, setMessages] = useState<ChatUiMessage[]>([]);
+	const [pendingAudio, setPendingAudio] = useState<PendingChatAudio | null>(
+		null,
+	);
 	const [isSubmitting, setIsSubmitting] = useState(false);
-	const [isLoadingHistory, setIsLoadingHistory] = useState(true);
+	const [isLoadingHistory, setIsLoadingHistory] = useState(() => {
+		return chatMessagesStore.getState().messages.length === 0;
+	});
 	const [isRefreshingHistory, setIsRefreshingHistory] = useState(false);
 	const [hasMoreHistory, setHasMoreHistory] = useState(true);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -136,11 +164,14 @@ export function useChat() {
 	const hasMoreRef = useRef(true);
 	const isRefreshingRef = useRef(false);
 
-	const appendMessage = useCallback((message: ChatUiMessage) => {
-		setMessages((current) => [...current, message]);
-	}, []);
-
 	const loadInitialHistory = useCallback(async () => {
+		const { messages: storedMessages } = chatMessagesStore.getState();
+		if (storedMessages.length > 0) {
+			setIsLoadingHistory(false);
+			loadedPageRef.current = INITIAL_HISTORY_PAGE;
+			return;
+		}
+
 		setIsLoadingHistory(true);
 		setErrorMessage(null);
 		loadedPageRef.current = -1;
@@ -155,6 +186,7 @@ export function useChat() {
 			hasMoreRef.current = result.hasMore && result.items.length > 0;
 			setHasMoreHistory(hasMoreRef.current);
 			setMessages(mapped);
+			setHistoryLoaded(true);
 		} catch (error) {
 			const message =
 				error instanceof Error
@@ -166,7 +198,7 @@ export function useChat() {
 		} finally {
 			setIsLoadingHistory(false);
 		}
-	}, []);
+	}, [setHistoryLoaded, setMessages]);
 
 	useEffect(() => {
 		let active = true;
@@ -231,7 +263,7 @@ export function useChat() {
 			isRefreshingRef.current = false;
 			setIsRefreshingHistory(false);
 		}
-	}, [isLoadingHistory]);
+	}, [isLoadingHistory, setMessages]);
 
 	useEffect(() => {
 		void loadInitialHistory();
@@ -257,7 +289,12 @@ export function useChat() {
 
 	const sendTextMessage = useCallback(async () => {
 		const text = draft.trim();
-		if (!text || isSubmitting || recorderState.isRecording) {
+		if (
+			!text ||
+			isSubmitting ||
+			recorderState.isRecording ||
+			pendingAudio
+		) {
 			return;
 		}
 
@@ -311,11 +348,13 @@ export function useChat() {
 		appendMessage,
 		draft,
 		isSubmitting,
+		pendingAudio,
 		recorderState.isRecording,
+		setMessages,
 	]);
 
 	const startRecording = useCallback(async () => {
-		if (isSubmitting || recorderState.isRecording) {
+		if (isSubmitting || recorderState.isRecording || pendingAudio) {
 			return;
 		}
 
@@ -339,20 +378,19 @@ export function useChat() {
 	}, [
 		ensureMicrophonePermission,
 		isSubmitting,
+		pendingAudio,
 		recorder,
 		recorderState.isRecording,
 	]);
 
-	const stopRecordingAndSend = useCallback(async () => {
+	const stopRecording = useCallback(async () => {
 		if (!recorderState.isRecording || isSubmitting) {
 			return;
 		}
 
-		setIsSubmitting(true);
 		setErrorMessage(null);
 
 		const durationMillis = recorderState.durationMillis;
-		const userMessageId = createMessageId();
 
 		try {
 			await recorder.stop();
@@ -362,13 +400,66 @@ export function useChat() {
 				throw new Error("Arquivo de áudio não encontrado.");
 			}
 
+			setPendingAudio({
+				uri,
+				durationMillis,
+				durationLabel: formatDurationLabel(durationMillis),
+			});
+		} catch {
+			setErrorMessage("Não foi possível finalizar a gravação.");
+			Alert.alert("Áudio", "Não foi possível finalizar a gravação.");
+		} finally {
+			await setAudioModeAsync({
+				allowsRecording: false,
+				playsInSilentMode: true,
+			}).catch(() => undefined);
+		}
+	}, [isSubmitting, recorder, recorderState.durationMillis, recorderState.isRecording]);
+
+	const discardPendingAudio = useCallback(() => {
+		setPendingAudio(null);
+		setErrorMessage(null);
+	}, []);
+
+	const cancelRecording = useCallback(async () => {
+		if (!recorderState.isRecording) {
+			setPendingAudio(null);
+			return;
+		}
+
+		try {
+			await recorder.stop();
+		} catch {
+			// descarta mesmo se stop falhar
+		} finally {
+			setPendingAudio(null);
+			setErrorMessage(null);
+			await setAudioModeAsync({
+				allowsRecording: false,
+				playsInSilentMode: true,
+			}).catch(() => undefined);
+		}
+	}, [recorder, recorderState.isRecording]);
+
+	const sendPendingAudio = useCallback(async () => {
+		if (!pendingAudio || isSubmitting || recorderState.isRecording) {
+			return;
+		}
+
+		const { uri, durationMillis, durationLabel } = pendingAudio;
+		setIsSubmitting(true);
+		setErrorMessage(null);
+
+		const userMessageId = createMessageId();
+
+		try {
 			appendMessage({
 				id: userMessageId,
 				role: "user",
 				type: "audio",
 				audioUri: uri,
 				durationMillis,
-				durationLabel: formatDurationLabel(durationMillis),
+				durationLabel,
 				currentTimeLabel: "0:00",
 				audioProgress: 0,
 				time: formatClockTime(),
@@ -393,6 +484,7 @@ export function useChat() {
 			);
 
 			appendCostResponse(appendMessage, result);
+			setPendingAudio(null);
 		} catch (error) {
 			const message =
 				error instanceof Error
@@ -412,33 +504,30 @@ export function useChat() {
 			});
 		} finally {
 			setIsSubmitting(false);
-			await setAudioModeAsync({
-				allowsRecording: false,
-				playsInSilentMode: true,
-			}).catch(() => undefined);
 		}
 	}, [
 		appendMessage,
 		isSubmitting,
-		recorder,
-		recorderState.durationMillis,
+		pendingAudio,
 		recorderState.isRecording,
+		setMessages,
 	]);
 
 	const toggleRecording = useCallback(async () => {
 		if (recorderState.isRecording) {
-			await stopRecordingAndSend();
+			await stopRecording();
 			return;
 		}
 
 		await startRecording();
-	}, [recorderState.isRecording, startRecording, stopRecordingAndSend]);
+	}, [recorderState.isRecording, startRecording, stopRecording]);
 
 	return {
 		draft,
 		setDraft,
 		suggestions,
 		messages,
+		pendingAudio,
 		isSubmitting,
 		isLoadingHistory,
 		isRefreshingHistory,
@@ -447,7 +536,12 @@ export function useChat() {
 		recordingDurationMillis: recorderState.durationMillis,
 		errorMessage,
 		sendTextMessage,
+		startRecording,
+		stopRecording,
+		cancelRecording,
 		toggleRecording,
+		discardPendingAudio,
+		sendPendingAudio,
 		refreshHistory,
 	};
 }

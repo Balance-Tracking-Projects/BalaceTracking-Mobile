@@ -1,6 +1,7 @@
 export type AmountType = "FIXED" | "VARIABLE";
 export type TransactionType = "INCOME" | "EXPENSE";
 export type RecurrenceType = "EVERY_MONTH" | "SELECTED_MONTHS";
+export type RecurringStatus = "COMPLETED" | "PENDING" | "OVERDUE";
 
 export type RecurringTransaction = {
 	id: string;
@@ -14,6 +15,7 @@ export type RecurringTransaction = {
 	tag: string;
 	startDate: string;
 	endDate?: string;
+	status?: RecurringStatus;
 };
 
 export type CreateRecurringInput = {

@@ -47,6 +47,8 @@ export type CostHistoryPage = {
 };
 
 export type TransactionType = "INCOME" | "EXPENSE";
+export type TransactionAmountType = "FIXED" | "VARIABLE";
+export type TransactionStatus = "PLANNED" | "COMPLETED" | (string & {});
 
 /** Item do GET /transactions/monthly e /transactions/annual. */
 export type MonthlyCostItem = {
@@ -60,14 +62,21 @@ export type MonthlyCostItem = {
 	tags: string[];
 	customerId?: string;
 	type?: TransactionType;
+	amountType?: TransactionAmountType;
 	recurringTransactionId?: string;
-	status?: string;
+	recurringReferenceMonth?: string;
+	recurringPlannedDate?: string;
+	status?: TransactionStatus;
 };
 
 export type ListCostsByMonthResult = {
 	items: MonthlyCostItem[];
 	categories?: CategoryRank[];
 	annual?: AnnualExpenseMetrics;
+	totalExpense?: number;
+	totalIncome?: number;
+	totalPlannedExpense?: number;
+	totalPlannedIncome?: number;
 	message?: string;
 	raw: unknown;
 };

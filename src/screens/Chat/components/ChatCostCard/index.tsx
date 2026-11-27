@@ -5,6 +5,10 @@ import { Icon, type IconName } from "@components/Icon";
 import { Text } from "@components/Text";
 import type { CostRecord } from "@domain/chat";
 import { theme } from "@theme/theme";
+import {
+	formatApiClockTime,
+	parseApiDateTime,
+} from "@utils/parseApiDateTime";
 
 const BUBBLE_WIDTH_RATIO = 0.78;
 const CATEGORY_ICON_SIZE = theme.spacing.s40;
@@ -23,12 +27,8 @@ function formatCurrency(value: number): string {
 }
 
 function formatSpentDate(value?: string): string | undefined {
-	if (!value) {
-		return undefined;
-	}
-
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) {
+	const date = parseApiDateTime(value);
+	if (!date) {
 		return undefined;
 	}
 
@@ -37,11 +37,10 @@ function formatSpentDate(value?: string): string | undefined {
 		month: "long",
 	}).format(date);
 
-	const time = new Intl.DateTimeFormat("pt-BR", {
-		hour: "2-digit",
-		minute: "2-digit",
-		hour12: false,
-	}).format(date);
+	const time = formatApiClockTime(value);
+	if (!time) {
+		return dayMonth;
+	}
 
 	return `${dayMonth} • ${time}`;
 }

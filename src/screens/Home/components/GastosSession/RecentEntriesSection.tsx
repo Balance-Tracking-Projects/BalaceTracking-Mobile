@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type LayoutChangeEvent } from "react-native";
 
-import { Box, TouchableOpacityBox } from "@components/Box";
+import { Box, InputBox, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
-import type { MonthlyCostItem, UpdateTransactionInput } from "@domain/chat";
+import type { MonthlyCostItem } from "@domain/chat";
+import type { TAppTabCompositeNavigationProp } from "@routes/types";
 import { entryHighlightStore } from "@store/entryHighlightStore";
 import { tagStore } from "@store/tagStore";
 import {
@@ -15,7 +17,7 @@ import {
 import { theme } from "@theme/theme";
 import { formatApiDate, parseApiDateTime } from "@utils/parseApiDateTime";
 
-import { EntrySummaryModal } from "./EntrySummaryModal";
+import { FilterEntriesModal } from "./FilterEntriesModal";
 import {
 	SORT_OPTIONS,
 	SortEntriesModal,
@@ -33,10 +35,13 @@ type RecentEntriesSectionProps = {
 	entries: MonthlyCostItem[];
 	categories: string[];
 	formatCurrency: (value: number) => string;
+	month: number;
+	year: number;
 	onEntriesUpdated: () => void;
-	onUpdateEntry: (input: UpdateTransactionInput) => Promise<unknown>;
 	onRequestScrollToY?: (y: number) => void;
 };
+
+const PLANNED_ACCENT = "#E8A838";
 
 function formatEntryDate(value?: string): string {
 	return formatApiDate(value);
@@ -84,15 +89,18 @@ export function RecentEntriesSection({
 	entries,
 	categories,
 	formatCurrency,
+	month,
+	year,
 	onEntriesUpdated,
-	onUpdateEntry,
 	onRequestScrollToY,
 }: RecentEntriesSectionProps) {
-	const [selectedEntry, setSelectedEntry] = useState<MonthlyCostItem | null>(
-		null,
-	);
+	const navigation = useNavigation<TAppTabCompositeNavigationProp>();
 	const [sortBy, setSortBy] = useState<SortOption>("recente");
 	const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
+	const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
+	const [isSearchOpen, setIsSearchOpen] = useState(false);
+	const [searchQuery, setSearchQuery] = useState("");
+	const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
 	const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
 	const apiTags = tagStore((state) => state.tags);
 	const highlightRequestId = entryHighlightStore((state) => state.requestId);
@@ -111,19 +119,67 @@ export function RecentEntriesSection({
 		[apiTags, categories],
 	);
 
+	const filterCategories = useMemo(() => {
+		const names = new Set<string>();
+		for (const name of categories) {
+			const trimmed = name.trim();
+			if (trimmed) {
+				names.add(trimmed);
+			}
+		}
+		for (const entry of entries) {
+			const tag = entry.tags[0]?.trim() || "Outros";
+			names.add(tag);
+		}
+		return [...names].sort((left, right) => left.localeCompare(right, "pt-BR"));
+	}, [categories, entries]);
+
+	const filteredEntries = useMemo(() => {
+		let list = entries;
+		const query = searchQuery.trim().toLowerCase();
+
+		if (query) {
+			list = list.filter((entry) =>
+				entry.title.toLowerCase().includes(query),
+			);
+		}
+
+		if (categoryFilter) {
+			list = list.filter(
+				(entry) => (entry.tags[0]?.trim() || "Outros") === categoryFilter,
+			);
+		}
+
+		return list;
+	}, [categoryFilter, entries, searchQuery]);
+
 	const sortedEntries = useMemo(
-		() => sortEntries(entries, sortBy).slice(0, ENTRIES_LIMIT),
-		[entries, sortBy],
+		() => sortEntries(filteredEntries, sortBy).slice(0, ENTRIES_LIMIT),
+		[filteredEntries, sortBy],
 	);
 
 	const sortLabel =
 		SORT_OPTIONS.find((option) => option.value === sortBy)?.label ?? "Recente";
 
-	const selectedCategory = selectedEntry?.tags[0]?.trim() || "Outros";
+	const shouldRefreshOnFocusRef = useRef(false);
 
-	const handleSaveEntry = async (input: UpdateTransactionInput) => {
-		await onUpdateEntry(input);
-		onEntriesUpdated();
+	useFocusEffect(
+		useCallback(() => {
+			if (!shouldRefreshOnFocusRef.current) {
+				return;
+			}
+			shouldRefreshOnFocusRef.current = false;
+			onEntriesUpdated();
+		}, [onEntriesUpdated]),
+	);
+
+	const openEntry = (entry: MonthlyCostItem) => {
+		shouldRefreshOnFocusRef.current = true;
+		if (entry.status === "PLANNED") {
+			navigation.navigate("confirmTransaction", { entry, month, year });
+			return;
+		}
+		navigation.navigate("entrySummary", { entry });
 	};
 
 	const handleSelectSort = (option: SortOption) => {
@@ -134,6 +190,21 @@ export function RecentEntriesSection({
 		}
 
 		setSortBy(option);
+	};
+
+	const handleSelectCategoryFilter = (category: string | null) => {
+		setIsFilterMenuOpen(false);
+		setCategoryFilter(category);
+	};
+
+	const toggleSearch = () => {
+		setIsSearchOpen((current) => {
+			const next = !current;
+			if (!next) {
+				setSearchQuery("");
+			}
+			return next;
+		});
 	};
 
 	const resolveEntryKey = (entry: MonthlyCostItem, index: number) =>
@@ -215,7 +286,7 @@ export function RecentEntriesSection({
 					flexDirection="row"
 					justifyContent="space-between"
 				>
-					<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
+					<Text color="textPrimary" fontWeight="bold" preset="body_12/14">
 						LANÇAMENTOS
 					</Text>
 
@@ -224,10 +295,11 @@ export function RecentEntriesSection({
 							accessibilityLabel="Buscar lançamentos"
 							accessibilityRole="button"
 							alignItems="center"
-							backgroundColor="surface"
+							backgroundColor={isSearchOpen ? "surfaceMuted" : "surface"}
 							borderRadius="s50"
 							height={theme.spacing.s36}
 							justifyContent="center"
+							onPress={toggleSearch}
 							width={theme.spacing.s36}
 							style={{
 								borderColor: theme.colors.border,
@@ -245,10 +317,13 @@ export function RecentEntriesSection({
 							accessibilityLabel="Filtrar lançamentos"
 							accessibilityRole="button"
 							alignItems="center"
-							backgroundColor="surface"
+							backgroundColor={
+								categoryFilter ? "surfaceMuted" : "surface"
+							}
 							borderRadius="s50"
 							height={theme.spacing.s36}
 							justifyContent="center"
+							onPress={() => setIsFilterMenuOpen(true)}
 							width={theme.spacing.s36}
 							style={{
 								borderColor: theme.colors.border,
@@ -294,6 +369,60 @@ export function RecentEntriesSection({
 					</Box>
 				</Box>
 
+				{isSearchOpen ? (
+					<Box
+						alignItems="center"
+						backgroundColor="surface"
+						borderRadius="s20"
+						flexDirection="row"
+						minHeight={theme.spacing.s56}
+						paddingHorizontal="s16"
+						paddingVertical="s14"
+						style={{
+							borderColor: theme.colors.border,
+							borderWidth: 1,
+						}}
+					>
+						<Icon
+							color="textSecondary"
+							icon="Search"
+							size={20}
+							strokeWidth={ICON_STROKE_WIDTH}
+						/>
+						<Box flex={1} justifyContent="center" marginLeft="s12" minHeight={theme.spacing.s28}>
+							<InputBox
+								autoFocus
+								color="textPrimary"
+								onChangeText={setSearchQuery}
+								placeholder="Buscar por título"
+								placeholderTextColor={theme.colors.textSecondary}
+								style={{
+									fontSize: 16,
+									lineHeight: 22,
+									minHeight: theme.spacing.s28,
+									paddingVertical: theme.spacing.s4,
+								}}
+								value={searchQuery}
+							/>
+						</Box>
+						{searchQuery.length > 0 ? (
+							<TouchableOpacityBox
+								accessibilityLabel="Limpar busca"
+								accessibilityRole="button"
+								onPress={() => setSearchQuery("")}
+								padding="s4"
+							>
+								<Icon
+									color="textSecondary"
+									icon="X"
+									size={14}
+									strokeWidth={ICON_STROKE_WIDTH}
+								/>
+							</TouchableOpacityBox>
+						) : null}
+					</Box>
+				) : null}
+
 				{sortedEntries.length === 0 ? (
 					<Box
 						backgroundColor="surface"
@@ -305,7 +434,9 @@ export function RecentEntriesSection({
 						}}
 					>
 						<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
-							Nenhum lançamento neste período.
+							{searchQuery.trim() || categoryFilter
+								? "Nenhum lançamento encontrado."
+								: "Nenhum lançamento neste período."}
 						</Text>
 					</Box>
 				) : (
@@ -315,6 +446,15 @@ export function RecentEntriesSection({
 						const initial = entry.title.trim().charAt(0).toUpperCase() || "?";
 						const key = resolveEntryKey(entry, index);
 						const isHighlighted = highlightedKey === key;
+						const isIncome = entry.type === "INCOME";
+						const isPlanned = entry.status === "PLANNED";
+						const isVariablePlanned =
+							isPlanned && entry.amountType === "VARIABLE";
+						const amountLabel = isVariablePlanned
+							? "—"
+							: isIncome
+								? `+${formatCurrency(entry.price)}`
+								: formatCurrency(entry.price);
 
 						return (
 							<TouchableOpacityBox
@@ -329,14 +469,17 @@ export function RecentEntriesSection({
 								onLayout={(event: LayoutChangeEvent) => {
 									rowOffsetsRef.current[key] = event.nativeEvent.layout.y;
 								}}
-								onPress={() => setSelectedEntry(entry)}
+								onPress={() => openEntry(entry)}
 								padding="s14"
 								style={{
 									borderColor: isHighlighted
 										? theme.colors.success
-										: theme.colors.border,
-									borderWidth: isHighlighted ? 2 : 1,
+										: isPlanned
+											? PLANNED_ACCENT
+											: theme.colors.border,
+									borderWidth: isHighlighted || isPlanned ? 2 : 1,
 									marginVertical: isHighlighted ? HIGHLIGHT_MARGIN : 0,
+									opacity: isPlanned ? 0.92 : 1,
 								}}
 							>
 								<Box
@@ -344,7 +487,9 @@ export function RecentEntriesSection({
 									borderRadius="s50"
 									height={AVATAR_SIZE}
 									justifyContent="center"
-									style={{ backgroundColor: color }}
+									style={{
+										backgroundColor: isPlanned ? PLANNED_ACCENT : color,
+									}}
 									width={AVATAR_SIZE}
 								>
 									<Text color="white" fontWeight="bold" preset="body_14/20">
@@ -367,17 +512,20 @@ export function RecentEntriesSection({
 										numberOfLines={1}
 										preset="body_12/14"
 									>
-										{category} · {formatEntryDate(entry.spentDate)}
+										{isPlanned
+											? `Pendente · ${category}`
+											: `${category} · ${formatEntryDate(entry.spentDate)}`}
 									</Text>
 								</Box>
 
-								<Box alignItems="flex-end" gap="s4">
+								<Box alignItems="center" flexDirection="row" gap="s4">
 									<Text
-										color="textPrimary"
+										color={isIncome ? undefined : "textPrimary"}
 										fontWeight="bold"
 										preset="body_14/20"
+										style={isIncome ? { color: "#3B82F6" } : undefined}
 									>
-										{formatCurrency(entry.price)}
+										{amountLabel}
 									</Text>
 									<Icon
 										color="neutral__06"
@@ -392,18 +540,19 @@ export function RecentEntriesSection({
 				)}
 			</Box>
 
+			<FilterEntriesModal
+				categories={filterCategories}
+				onClose={() => setIsFilterMenuOpen(false)}
+				onSelect={handleSelectCategoryFilter}
+				selectedCategory={categoryFilter}
+				visible={isFilterMenuOpen}
+			/>
+
 			<SortEntriesModal
 				onClose={() => setIsSortMenuOpen(false)}
 				onSelect={handleSelectSort}
 				selected={sortBy}
 				visible={isSortMenuOpen}
-			/>
-
-			<EntrySummaryModal
-				categoryColor={getCategoryColor(selectedCategory, colorScope)}
-				entry={selectedEntry}
-				onClose={() => setSelectedEntry(null)}
-				onSave={handleSaveEntry}
 			/>
 		</>
 	);

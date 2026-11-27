@@ -1,6 +1,6 @@
 import { useNavigation } from "@react-navigation/native";
 
-import { Box } from "@components/Box";
+import { Box, TouchableOpacityBox } from "@components/Box";
 import { Button } from "@components/Button";
 import { FormField } from "@components/FormField";
 import { KeyboardScreen } from "@components/KeyboardScreen";
@@ -9,42 +9,68 @@ import { Text } from "@components/Text";
 import { useRegisterFinancial } from "@hooks/useRegisterFinancial";
 import type { TAppStackNavigationProp } from "@routes/types";
 import { tabPageStore } from "@store/tabPageStore";
+import { setIgnoreSalaryScreen } from "@utils/ignoreSalaryScreen";
 
 export function RegisterFinancial() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
+	const goToApp = () => {
+		tabPageStore.getState().showPage("chat");
+		navigation.replace("appTabNavigator", { screen: "home" });
+	};
 	const {
 		salaryDisplay,
 		balanceDisplay,
+		budgetDisplay,
 		isSubmitting,
 		errorMessage,
 		canSubmit,
 		setSalary,
 		setBalance,
+		setBudget,
 		submit,
 	} = useRegisterFinancial({
-		onSuccess: () => {
-			tabPageStore.getState().showPage("chat");
-			navigation.replace("appTabNavigator");
-		},
+		onSuccess: goToApp,
 	});
+
+	const handleIgnore = async () => {
+		await setIgnoreSalaryScreen(true);
+		goToApp();
+	};
 
 	return (
 		<ScreenBackground>
 			<KeyboardScreen
 				testID="register-financial-keyboard-screen"
 				footer={
-					<Box paddingHorizontal="s24" paddingTop="s16">
+					<Box gap="s12" paddingHorizontal="s24" paddingTop="s16">
 						<Button
 							disabled={!canSubmit}
 							onPress={submit}
 							title={isSubmitting ? "Salvando..." : "Continuar"}
 						/>
+						<TouchableOpacityBox
+							accessibilityRole="button"
+							alignItems="center"
+							disabled={isSubmitting}
+							onPress={() => {
+								void handleIgnore();
+							}}
+							paddingVertical="s8"
+						>
+							<Text
+								color="whiteMuted"
+								fontWeight="medium"
+								preset="body_14/20"
+							>
+								Ignorar e não mostrar de novo
+							</Text>
+						</TouchableOpacityBox>
 					</Box>
 				}
 			>
 				<Box paddingHorizontal="s24" paddingTop="s32">
 					<Text color="white" fontWeight="bold" preset="headline_24/32">
-						Seus dados financeiros
+						Cadastre seus dados financeiros
 					</Text>
 					<Text
 						color="whiteMuted"
@@ -53,7 +79,7 @@ export function RegisterFinancial() {
 						marginTop="s12"
 						preset="body_14/20"
 					>
-						Informe seu salário líquido e o saldo atual em conta para
+						Informe salário, saldo e o orçamento mensal padrão para
 						começarmos a organizar seus gastos.
 					</Text>
 
@@ -76,6 +102,16 @@ export function RegisterFinancial() {
 							onChangeText={setBalance}
 							placeholder="R$ 0,00"
 							value={balanceDisplay}
+							variant="dark"
+						/>
+						<FormField
+							icon="CircleDollarSign"
+							keyboardType="number-pad"
+							label="Orçamento mensal padrão"
+							labelColor="white"
+							onChangeText={setBudget}
+							placeholder="R$ 0,00"
+							value={budgetDisplay}
 							variant="dark"
 						/>
 					</Box>

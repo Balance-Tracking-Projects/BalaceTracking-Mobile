@@ -65,6 +65,12 @@ export function useCosts() {
 	const [month, setMonth] = useState(() => new Date().getMonth() + 1);
 	const [year, setYear] = useState(() => new Date().getFullYear());
 	const [items, setItems] = useState<MonthlyCostItem[]>([]);
+	const [monthlyTotalExpense, setMonthlyTotalExpense] = useState<
+		number | undefined
+	>();
+	const [monthlyTotalPlannedExpense, setMonthlyTotalPlannedExpense] = useState<
+		number | undefined
+	>();
 	const [rankCategories, setRankCategories] = useState<CostCategorySummary[] | null>(
 		null,
 	);
@@ -87,6 +93,8 @@ export function useCosts() {
 
 		setIsLoading(true);
 		setItems([]);
+		setMonthlyTotalExpense(undefined);
+		setMonthlyTotalPlannedExpense(undefined);
 		setRankCategories(null);
 		setAnnualMetrics(null);
 		setPeriodBudget(undefined);
@@ -142,6 +150,12 @@ export function useCosts() {
 			}
 
 			setItems(result.items);
+			setMonthlyTotalExpense(
+				targetMode === "month" ? result.totalExpense : undefined,
+			);
+			setMonthlyTotalPlannedExpense(
+				targetMode === "month" ? result.totalPlannedExpense : undefined,
+			);
 			setAnnualMetrics(targetMode === "year" ? result.annual ?? null : null);
 			setRankCategories(
 				targetMode === "year" && result.categories && result.categories.length > 0
@@ -161,6 +175,8 @@ export function useCosts() {
 					: "Não foi possível carregar os gastos.";
 			setErrorMessage(message);
 			setItems([]);
+			setMonthlyTotalExpense(undefined);
+			setMonthlyTotalPlannedExpense(undefined);
 			setAnnualMetrics(null);
 			setIsLoading(false);
 		}
@@ -230,14 +246,24 @@ export function useCosts() {
 			return annualMetrics.totalExpense;
 		}
 
-		const spent = items.reduce((sum, item) => sum + item.price, 0);
+		if (typeof monthlyTotalExpense === "number") {
+			return monthlyTotalExpense;
+		}
+
+		const spent = items
+			.filter(
+				(item) =>
+					item.type !== "INCOME" &&
+					item.status !== "PLANNED",
+			)
+			.reduce((sum, item) => sum + item.price, 0);
 
 		if (spent > 0 || !rankCategories || rankCategories.length === 0) {
 			return spent;
 		}
 
 		return rankCategories.reduce((sum, category) => sum + category.total, 0);
-	}, [annualMetrics, items, mode, rankCategories]);
+	}, [annualMetrics, items, mode, monthlyTotalExpense, rankCategories]);
 
 	const budgetLimit = periodBudget && periodBudget > 0 ? periodBudget : undefined;
 	const budgetProgress =
@@ -252,6 +278,21 @@ export function useCosts() {
 		() => rankCategories ?? buildCategorySummaries(items),
 		[items, rankCategories],
 	);
+
+	const totalPlannedExpense = useMemo(() => {
+		if (mode !== "month") {
+			return undefined;
+		}
+		if (typeof monthlyTotalPlannedExpense === "number") {
+			return monthlyTotalPlannedExpense;
+		}
+		const planned = items
+			.filter(
+				(item) => item.status === "PLANNED" && item.type !== "INCOME",
+			)
+			.reduce((sum, item) => sum + item.price, 0);
+		return planned > 0 ? planned : undefined;
+	}, [items, mode, monthlyTotalPlannedExpense]);
 
 	return {
 		mode,
@@ -272,6 +313,11 @@ export function useCosts() {
 		errorMessage,
 		totalSpent,
 		totalSpentLabel: formatCurrency(totalSpent),
+		totalPlannedExpense,
+		totalPlannedExpenseLabel:
+			typeof totalPlannedExpense === "number" && totalPlannedExpense > 0
+				? formatCurrency(totalPlannedExpense)
+				: undefined,
 		budgetLimit,
 		budgetLimitLabel: budgetLimit ? formatCurrency(budgetLimit) : undefined,
 		budgetProgress,
@@ -283,5 +329,6 @@ export function useCosts() {
 		loadSuggestions: () => chatService.listTransactionSuggestions(),
 		updateEntry: (input: UpdateTransactionInput) =>
 			chatService.updateTransaction(input),
+		deleteEntry: (id: string) => chatService.deleteTransaction(id),
 	};
 }

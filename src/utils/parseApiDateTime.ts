@@ -11,13 +11,29 @@ export function parseApiDateTime(value?: string | null): Date | null {
 	const hasTimezone =
 		/[zZ]$/.test(trimmed) || /[+-]\d{2}:\d{2}$/.test(trimmed) || /[+-]\d{4}$/.test(trimmed);
 
-	const normalized = hasTimezone
-		? trimmed
-		: trimmed.includes("T")
-			? `${trimmed}Z`
-			: trimmed;
+	if (!hasTimezone && trimmed.includes("T")) {
+		const localMatch =
+			/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.(\d{1,3}))?$/.exec(
+				trimmed,
+			);
+		if (localMatch) {
+			const year = Number(localMatch[1]);
+			const month = Number(localMatch[2]) - 1;
+			const day = Number(localMatch[3]);
+			const hour = Number(localMatch[4]);
+			const minute = Number(localMatch[5]);
+			const second = localMatch[6] ? Number(localMatch[6]) : 0;
+			const ms = localMatch[7]
+				? Number(localMatch[7].padEnd(3, "0").slice(0, 3))
+				: 0;
+			const localDate = new Date(year, month, day, hour, minute, second, ms);
+			if (!Number.isNaN(localDate.getTime())) {
+				return localDate;
+			}
+		}
+	}
 
-	const date = new Date(normalized);
+	const date = new Date(trimmed);
 	if (Number.isNaN(date.getTime())) {
 		return null;
 	}

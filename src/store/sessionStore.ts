@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { setAccessToken } from "@services/api";
+import { chatMessagesStore } from "@store/chatMessagesStore";
 import { tagStore } from "@store/tagStore";
 import { userStore } from "@store/userStore";
 
@@ -28,6 +29,7 @@ export const sessionStore = create<TSessionStore>((set) => ({
 		setAccessToken(null);
 		userStore.getState().clearUser();
 		tagStore.getState().clearTags();
+		chatMessagesStore.getState().reset();
 		set(() => ({
 			isAuthenticated: false,
 			initialAppRoute: "appTabNavigator",

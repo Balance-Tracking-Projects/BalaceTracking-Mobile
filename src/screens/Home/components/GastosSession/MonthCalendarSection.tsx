@@ -5,11 +5,13 @@ import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
 import type { MonthlyCostItem } from "@domain/chat";
 import { theme } from "@theme/theme";
+import { parseApiDateTime } from "@utils/parseApiDateTime";
 
 const ACTION_SIZE = theme.spacing.s28;
 const ACTION_ICON_SIZE = theme.spacing.s14;
 const ICON_STROKE_WIDTH = 2;
 const WEEKDAYS = ["D", "S", "T", "Q", "Q", "S", "S"];
+const ENTRADA_COLOR = "#3B82F6";
 
 type MonthCalendarSectionProps = {
 	month: number;
@@ -20,16 +22,8 @@ type MonthCalendarSectionProps = {
 };
 
 function dayFromDate(value?: string): number | null {
-	if (!value) {
-		return null;
-	}
-
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) {
-		return null;
-	}
-
-	return date.getDate();
+	const date = parseApiDateTime(value);
+	return date ? date.getDate() : null;
 }
 
 export function MonthCalendarSection({
@@ -43,17 +37,25 @@ export function MonthCalendarSection({
 	const daysInMonth = new Date(year, month, 0).getDate();
 	const leadingEmpty = new Date(year, month - 1, 1).getDay();
 
-	const daysWithEntries = useMemo(() => {
-		const days = new Set<number>();
+	const dayKinds = useMemo(() => {
+		const map = new Map<number, { expense: boolean; income: boolean }>();
 
 		for (const item of items) {
 			const day = dayFromDate(item.spentDate ?? item.createdDate);
-			if (day) {
-				days.add(day);
+			if (!day) {
+				continue;
 			}
+
+			const current = map.get(day) ?? { expense: false, income: false };
+			if (item.type === "INCOME") {
+				current.income = true;
+			} else {
+				current.expense = true;
+			}
+			map.set(day, current);
 		}
 
-		return days;
+		return map;
 	}, [items]);
 
 	const cells = [
@@ -120,7 +122,12 @@ export function MonthCalendarSection({
 					<Box flexDirection="row" flexWrap="wrap">
 						{cells.map((day, index) => {
 							const isSelected = day !== null && day === selectedDay;
-							const hasEntry = day !== null && daysWithEntries.has(day);
+							const kinds = day !== null ? dayKinds.get(day) : undefined;
+							const dotColor = kinds?.income
+								? ENTRADA_COLOR
+								: kinds?.expense
+									? theme.colors.success
+									: "transparent";
 
 							return (
 								<TouchableOpacityBox
@@ -163,11 +170,7 @@ export function MonthCalendarSection({
 										borderRadius="s50"
 										height={theme.spacing.s4}
 										marginTop="s2"
-										style={{
-											backgroundColor: hasEntry
-												? theme.colors.success
-												: "transparent",
-										}}
+										style={{ backgroundColor: dotColor }}
 										width={theme.spacing.s4}
 									/>
 								</TouchableOpacityBox>
@@ -175,16 +178,40 @@ export function MonthCalendarSection({
 						})}
 					</Box>
 
-					<Box alignItems="center" flexDirection="row" gap="s8">
-						<Box
-							borderRadius="s50"
-							height={theme.spacing.s8}
-							style={{ backgroundColor: theme.colors.success }}
-							width={theme.spacing.s8}
-						/>
-						<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
-							Saída registrada
-						</Text>
+					<Box alignItems="center" flexDirection="row" flexWrap="wrap" gap="s12">
+						<Box alignItems="center" flexDirection="row" gap="s6">
+							<Box
+								borderRadius="s50"
+								height={8}
+								style={{ backgroundColor: "#E8A838" }}
+								width={8}
+							/>
+							<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+								Conta prevista
+							</Text>
+						</Box>
+						<Box alignItems="center" flexDirection="row" gap="s6">
+							<Box
+								borderRadius="s50"
+								height={8}
+								style={{ backgroundColor: theme.colors.success }}
+								width={8}
+							/>
+							<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+								Saída
+							</Text>
+						</Box>
+						<Box alignItems="center" flexDirection="row" gap="s6">
+							<Box
+								borderRadius="s50"
+								height={8}
+								style={{ backgroundColor: ENTRADA_COLOR }}
+								width={8}
+							/>
+							<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+								Entrada
+							</Text>
+						</Box>
 					</Box>
 				</Box>
 			)}

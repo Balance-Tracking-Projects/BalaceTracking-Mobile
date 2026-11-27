@@ -6,6 +6,7 @@ import type {
 	UpdateRecurringInput,
 	AmountType,
 	RecurrenceType,
+	RecurringStatus,
 	TransactionType,
 } from "@domain/recurring";
 import { captureAndRecordError } from "@sdks/sdkHub";
@@ -49,6 +50,13 @@ function asTransactionType(value: unknown): TransactionType {
 
 function asRecurrenceType(value: unknown): RecurrenceType {
 	return value === "SELECTED_MONTHS" ? "SELECTED_MONTHS" : "EVERY_MONTH";
+}
+
+function asRecurringStatus(value: unknown): RecurringStatus | undefined {
+	if (value === "COMPLETED" || value === "PENDING" || value === "OVERDUE") {
+		return value;
+	}
+	return undefined;
 }
 
 function asYearMonth(value: unknown): string | undefined {
@@ -98,6 +106,7 @@ function parseRecurring(value: unknown): RecurringTransaction | undefined {
 		tag,
 		startDate,
 		endDate: asYearMonth(value.endDate) ?? asString(value.endDate),
+		status: asRecurringStatus(value.status),
 	};
 }
 
@@ -246,12 +255,16 @@ export async function completeRecurring(
 	}
 
 	try {
+		const body: { month: string; amount?: number } = {
+			month: input.month,
+		};
+		if (input.amount !== undefined) {
+			body.amount = input.amount;
+		}
+
 		await apiConfig.post(
 			`${COMPLETE_PATH}/${encodeURIComponent(safeId)}/complete`,
-			{
-				month: input.month,
-				...(input.amount !== undefined ? { amount: input.amount } : {}),
-			},
+			body,
 			{ timeout: TIMEOUT_MS },
 		);
 	} catch (error) {

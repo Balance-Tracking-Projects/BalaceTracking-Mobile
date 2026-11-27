@@ -8,7 +8,7 @@ export type TabBarItem = {
 	accessibilityLabel: string;
 };
 
-/** Chat, Transações, Contas, Usuário — da esquerda para a direita. */
+/** Chat, Gastos, Contas, Finanças, Usuário — da esquerda para a direita. */
 export const tabBarItems: TabBarItem[] = [
 	{
 		id: "chat",
@@ -18,12 +18,17 @@ export const tabBarItems: TabBarItem[] = [
 	{
 		id: "gastos",
 		icon: "CircleDollarSign",
-		accessibilityLabel: "Transações",
+		accessibilityLabel: "Gastos",
 	},
 	{
 		id: "contas",
 		icon: "Calendar",
 		accessibilityLabel: "Contas",
+	},
+	{
+		id: "financas",
+		icon: "TrendingUp",
+		accessibilityLabel: "Finanças",
 	},
 	{
 		id: "user",

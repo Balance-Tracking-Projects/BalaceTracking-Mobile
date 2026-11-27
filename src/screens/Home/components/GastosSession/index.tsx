@@ -16,6 +16,7 @@ import {
 	SESSION_HEADER_PADDING_BOTTOM,
 	SESSION_HEADER_PADDING_TOP,
 } from "../../sessionHeader";
+import { CategoryPieSection } from "./CategoryPieSection";
 import { CategoryRankSection } from "./CategoryRankSection";
 import { GastosSessionSkeleton } from "./GastosSessionSkeleton";
 import { MonthCalendarSection } from "./MonthCalendarSection";
@@ -27,6 +28,7 @@ const PERIOD_ICON_SIZE = theme.spacing.s20;
 const BUDGET_BAR_HEIGHT = theme.spacing.s8;
 const EDIT_BUTTON_SIZE = theme.spacing.s36;
 const EDIT_ICON_SIZE = theme.spacing.s16;
+const HIDDEN_VALUE = "••••••";
 
 export function GastosSession() {
 	const {
@@ -44,6 +46,7 @@ export function GastosSession() {
 		isLoading,
 		errorMessage,
 		totalSpentLabel,
+		totalPlannedExpenseLabel,
 		budgetLimit,
 		budgetLimitLabel,
 		budgetProgress,
@@ -51,7 +54,6 @@ export function GastosSession() {
 		refreshCosts,
 		reload,
 		reloadBudget,
-		updateEntry,
 		formatCurrency,
 	} = useCosts();
 	const navigation = useNavigation<TAppTabCompositeNavigationProp>();
@@ -59,6 +61,7 @@ export function GastosSession() {
 	const scrollRef = useRef<ScrollView>(null);
 	const highlightRequestId = entryHighlightStore((state) => state.requestId);
 	const [selectedDay, setSelectedDay] = useState<number | null>(null);
+	const [hideValues, setHideValues] = useState(false);
 
 	useEffect(() => {
 		setSelectedDay(null);
@@ -84,13 +87,14 @@ export function GastosSession() {
 
 	useFocusEffect(
 		useCallback(() => {
-			if (!shouldReloadBudgetOnFocusRef.current) {
-				return;
-			}
+			setSelectedDay(null);
+			void reload();
 
-			shouldReloadBudgetOnFocusRef.current = false;
-			void reloadBudget();
-		}, [reloadBudget]),
+			if (shouldReloadBudgetOnFocusRef.current) {
+				shouldReloadBudgetOnFocusRef.current = false;
+				void reloadBudget();
+			}
+		}, [reload, reloadBudget]),
 	);
 
 	const openMonthlyBudget = useCallback(() => {
@@ -181,7 +185,7 @@ export function GastosSession() {
 			</Box>
 
 			<Box
-				backgroundColor="surface"
+				backgroundColor="surfaceMuted"
 				borderTopLeftRadius="s32"
 				borderTopRightRadius="s32"
 				flex={1}
@@ -286,49 +290,86 @@ export function GastosSession() {
 								marginBottom="s16"
 								padding="s20"
 							>
+								<Text
+									color="whiteMuted"
+									fontWeight="semibold"
+									preset="body_12/14"
+								>
+									TOTAL GASTO
+								</Text>
 								<Box
-									alignItems="flex-start"
+									alignItems="center"
 									flexDirection="row"
 									justifyContent="space-between"
 								>
 									<Text
-										color="whiteMuted"
-										fontWeight="semibold"
-										preset="body_12/14"
+										color="white"
+										fontWeight="bold"
+										preset="headline_24/32"
+										style={{ flex: 1, paddingRight: theme.spacing.s12 }}
 									>
-										TOTAL GASTO
+										{hideValues ? HIDDEN_VALUE : totalSpentLabel}
 									</Text>
-									{mode === "month" ? (
+									<Box alignItems="center" flexDirection="row" gap="s8">
 										<TouchableOpacityBox
-											accessibilityLabel="Definir orçamento mensal"
+											accessibilityLabel={
+												hideValues
+													? "Mostrar valores do total"
+													: "Ocultar valores do total"
+											}
 											accessibilityRole="button"
 											alignItems="center"
 											backgroundColor="navy"
 											borderRadius="s50"
 											height={EDIT_BUTTON_SIZE}
 											justifyContent="center"
-											onPress={openMonthlyBudget}
+											onPress={() => setHideValues((current) => !current)}
 											width={EDIT_BUTTON_SIZE}
 										>
 											<Icon
 												color="white"
-												icon="SquarePen"
+												icon={hideValues ? "Eye" : "EyeOff"}
 												size={EDIT_ICON_SIZE}
 												strokeWidth={ICON_STROKE_WIDTH}
 											/>
 										</TouchableOpacityBox>
-									) : null}
+										{mode === "month" ? (
+											<TouchableOpacityBox
+												accessibilityLabel="Definir orçamento mensal"
+												accessibilityRole="button"
+												alignItems="center"
+												backgroundColor="navy"
+												borderRadius="s50"
+												height={EDIT_BUTTON_SIZE}
+												justifyContent="center"
+												onPress={openMonthlyBudget}
+												width={EDIT_BUTTON_SIZE}
+											>
+												<Icon
+													color="white"
+													icon="SquarePen"
+													size={EDIT_ICON_SIZE}
+													strokeWidth={ICON_STROKE_WIDTH}
+												/>
+											</TouchableOpacityBox>
+										) : null}
+									</Box>
 								</Box>
-								<Text color="white" fontWeight="bold" preset="headline_24/32">
-									{totalSpentLabel}
-								</Text>
-								{mode === "year" && monthlyAverageLabel ? (
+								{mode === "year" && monthlyAverageLabel && !hideValues ? (
 									<Text color="whiteMuted" fontWeight="regular" preset="body_12/14">
 										Média mensal: {monthlyAverageLabel}
 									</Text>
 								) : null}
 
-								{mode === "month" && budgetLimitLabel ? (
+								{mode === "month" &&
+								totalPlannedExpenseLabel &&
+								!hideValues ? (
+									<Text color="whiteMuted" fontWeight="regular" preset="body_12/14">
+										Planejado (futuro): {totalPlannedExpenseLabel}
+									</Text>
+								) : null}
+
+								{mode === "month" && budgetLimitLabel && !hideValues ? (
 									<Box gap="s8">
 										<Box
 											alignItems="center"
@@ -379,6 +420,12 @@ export function GastosSession() {
 								) : null}
 							</Box>
 
+							<CategoryPieSection
+								categories={categories}
+								formatCurrency={formatCurrency}
+								onAddCategory={openManageCategories}
+							/>
+
 							<CategoryRankSection
 								categories={categories}
 								formatCurrency={formatCurrency}
@@ -403,11 +450,12 @@ export function GastosSession() {
 									categories={categories.map((category) => category.name)}
 									entries={visibleItems}
 									formatCurrency={formatCurrency}
+									month={month}
 									onEntriesUpdated={() => {
 										void reload();
 									}}
 									onRequestScrollToY={scrollToEntryY}
-									onUpdateEntry={updateEntry}
+									year={year}
 								/>
 							)}
 						</>

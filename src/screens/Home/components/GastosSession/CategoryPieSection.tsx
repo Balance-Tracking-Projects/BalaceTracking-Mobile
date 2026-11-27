@@ -13,8 +13,8 @@ import {
 } from "@utils/defaultTags";
 import { theme } from "@theme/theme";
 
-const CHART_RADIUS = 72;
-const CHART_INNER_RADIUS = 46;
+const CHART_RADIUS = 50;
+const CHART_INNER_RADIUS = 32;
 const DOT_SIZE = theme.spacing.s10;
 const ACTION_SIZE = theme.spacing.s28;
 const ACTION_ICON_SIZE = theme.spacing.s14;
@@ -23,6 +23,7 @@ const ICON_STROKE_WIDTH = 2;
 type CategoryPieSectionProps = {
 	categories: CostCategorySummary[];
 	formatCurrency: (value: number) => string;
+	onAddCategory?: () => void;
 };
 
 function useCategoryColorScope(extraNames: string[]): string[] {
@@ -54,8 +55,10 @@ function formatPercentage(value: number, total: number): string {
 export function CategoryPieSection({
 	categories,
 	formatCurrency,
+	onAddCategory,
 }: CategoryPieSectionProps) {
 	const [showPercentages, setShowPercentages] = useState(false);
+	const [isHidden, setIsHidden] = useState(false);
 	const categoryNames = categories.map((category) => category.name);
 	const colorScope = useCategoryColorScope(categoryNames);
 	const totalAmount = useMemo(
@@ -83,42 +86,84 @@ export function CategoryPieSection({
 				alignItems="center"
 				flexDirection="row"
 				justifyContent="space-between"
-				marginBottom="s16"
+				marginBottom={isHidden ? "s0" : "s16"}
 			>
 				<Text color="textPrimary" fontWeight="bold" preset="body_12/14">
 					POR CATEGORIA
 				</Text>
 
-				<TouchableOpacityBox
-					accessibilityLabel={
-						showPercentages
-							? "Mostrar valores em reais"
-							: "Mostrar porcentagens"
-					}
-					accessibilityRole="button"
-					accessibilityState={{ selected: showPercentages }}
-					alignItems="center"
-					borderRadius="s50"
-					height={ACTION_SIZE}
-					justifyContent="center"
-					onPress={() => setShowPercentages((current) => !current)}
-					style={{
-						backgroundColor: showPercentages
-							? "rgba(53, 107, 125, 0.16)"
-							: theme.colors.surfaceMuted,
-					}}
-					width={ACTION_SIZE}
-				>
-					<Icon
-						color={showPercentages ? "primary" : "textSecondary"}
-						icon="Percent"
-						size={ACTION_ICON_SIZE}
-						strokeWidth={ICON_STROKE_WIDTH}
-					/>
-				</TouchableOpacityBox>
+				<Box alignItems="center" flexDirection="row" gap="s8">
+					{onAddCategory ? (
+						<TouchableOpacityBox
+							accessibilityLabel="Gerenciar categorias"
+							accessibilityRole="button"
+							alignItems="center"
+							backgroundColor="surfaceMuted"
+							borderRadius="s50"
+							height={ACTION_SIZE}
+							justifyContent="center"
+							onPress={onAddCategory}
+							width={ACTION_SIZE}
+						>
+							<Icon
+								color="textSecondary"
+								icon="Plus"
+								size={ACTION_ICON_SIZE}
+								strokeWidth={ICON_STROKE_WIDTH}
+							/>
+						</TouchableOpacityBox>
+					) : null}
+					<TouchableOpacityBox
+						accessibilityLabel={
+							showPercentages
+								? "Mostrar valores em reais"
+								: "Mostrar porcentagens"
+						}
+						accessibilityRole="button"
+						accessibilityState={{ selected: showPercentages }}
+						alignItems="center"
+						borderRadius="s50"
+						height={ACTION_SIZE}
+						justifyContent="center"
+						onPress={() => setShowPercentages((current) => !current)}
+						style={{
+							backgroundColor: showPercentages
+								? "rgba(53, 107, 125, 0.16)"
+								: theme.colors.surfaceMuted,
+						}}
+						width={ACTION_SIZE}
+					>
+						<Icon
+							color={showPercentages ? "primary" : "textSecondary"}
+							icon="Percent"
+							size={ACTION_ICON_SIZE}
+							strokeWidth={ICON_STROKE_WIDTH}
+						/>
+					</TouchableOpacityBox>
+					<TouchableOpacityBox
+						accessibilityLabel={
+							isHidden ? "Mostrar gráfico por categoria" : "Ocultar gráfico"
+						}
+						accessibilityRole="button"
+						alignItems="center"
+						backgroundColor="surfaceMuted"
+						borderRadius="s50"
+						height={ACTION_SIZE}
+						justifyContent="center"
+						onPress={() => setIsHidden((current) => !current)}
+						width={ACTION_SIZE}
+					>
+						<Icon
+							color="textSecondary"
+							icon={isHidden ? "Eye" : "EyeOff"}
+							size={ACTION_ICON_SIZE}
+							strokeWidth={ICON_STROKE_WIDTH}
+						/>
+					</TouchableOpacityBox>
+				</Box>
 			</Box>
 
-			{categories.length === 0 ? (
+			{isHidden ? null : categories.length === 0 ? (
 				<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
 					Nenhum gasto neste período.
 				</Text>

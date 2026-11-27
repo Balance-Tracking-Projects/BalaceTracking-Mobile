@@ -49,6 +49,34 @@ const MONTH_LABELS = [
 	"novembro",
 	"dezembro",
 ] as const;
+const MONTH_API_NAMES = [
+	"JANUARY",
+	"FEBRUARY",
+	"MARCH",
+	"APRIL",
+	"MAY",
+	"JUNE",
+	"JULY",
+	"AUGUST",
+	"SEPTEMBER",
+	"OCTOBER",
+	"NOVEMBER",
+	"DECEMBER",
+] as const;
+const MONTH_SHORT_LABELS = [
+	"Jan",
+	"Fev",
+	"Mar",
+	"Abr",
+	"Mai",
+	"Jun",
+	"Jul",
+	"Ago",
+	"Set",
+	"Out",
+	"Nov",
+	"Dez",
+] as const;
 const NATIVE_PICKER_HEIGHT = 216;
 
 const inputStyle = {
@@ -253,6 +281,7 @@ export function ContaForm() {
 		updateConta,
 		removeConta,
 		completeOne,
+		isLoading,
 		isMutating,
 	} = useContas();
 	const { defaultTags, customTags } = useTags();
@@ -270,6 +299,7 @@ export function ContaForm() {
 	const [amountDigits, setAmountDigits] = useState("");
 	const [dueDay, setDueDay] = useState(1);
 	const [repeatEveryMonth, setRepeatEveryMonth] = useState(true);
+	const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
 	const [hasEndMonth, setHasEndMonth] = useState(false);
 	const [endMonth, setEndMonth] = useState(() => new Date());
 	const [tag, setTag] = useState("Outros");
@@ -309,6 +339,11 @@ export function ContaForm() {
 			);
 			setDueDay(initial.dueDay);
 			setRepeatEveryMonth(initial.recurrenceType === "EVERY_MONTH");
+			setSelectedMonths(
+				initial.recurrenceType === "SELECTED_MONTHS"
+					? (initial.repeatMonths ?? []).map((month) => month.toUpperCase())
+					: [],
+			);
 			setHasEndMonth(Boolean(initial.endDate));
 			if (initial.endDate) {
 				const [year, month] = initial.endDate.split("-").map(Number);
@@ -333,6 +368,7 @@ export function ContaForm() {
 		setAmountDigits("");
 		setDueDay(1);
 		setRepeatEveryMonth(true);
+		setSelectedMonths([]);
 		setHasEndMonth(false);
 		setEndMonth(new Date());
 		setTag(DEFAULT_TAGS[0]?.name ?? "Outros");
@@ -423,6 +459,32 @@ export function ContaForm() {
 			return null;
 		}
 
+		if (!repeatEveryMonth && selectedMonths.length === 0) {
+			setErrorMessage("Selecione pelo menos um mês.");
+			return null;
+		}
+
+		const startDate = initial?.startDate ?? toYearMonth();
+		const referenceYear = Number(startDate.slice(0, 4)) || new Date().getFullYear();
+
+		let resolvedEndDate: string | undefined;
+		let resolvedStartDate = startDate;
+		let repeatMonths: string[] | undefined;
+
+		if (repeatEveryMonth) {
+			resolvedEndDate = hasEndMonth ? toYearMonth(endMonth) : undefined;
+			repeatMonths = undefined;
+		} else {
+			const orderedIndexes = MONTH_API_NAMES.map((name, index) =>
+				selectedMonths.includes(name) ? index : -1,
+			).filter((index) => index >= 0);
+			const firstIndex = orderedIndexes[0] ?? 0;
+			const lastIndex = orderedIndexes[orderedIndexes.length - 1] ?? firstIndex;
+			resolvedStartDate = `${referenceYear}-${String(firstIndex + 1).padStart(2, "0")}`;
+			resolvedEndDate = `${referenceYear}-${String(lastIndex + 1).padStart(2, "0")}`;
+			repeatMonths = orderedIndexes.map((index) => MONTH_API_NAMES[index]);
+		}
+
 		return {
 			title: nextTitle,
 			amountType,
@@ -430,25 +492,10 @@ export function ContaForm() {
 			transactionType: "EXPENSE",
 			dueDay,
 			recurrenceType: repeatEveryMonth ? "EVERY_MONTH" : "SELECTED_MONTHS",
-			repeatMonths: repeatEveryMonth
-				? undefined
-				: [
-						"JANUARY",
-						"FEBRUARY",
-						"MARCH",
-						"APRIL",
-						"MAY",
-						"JUNE",
-						"JULY",
-						"AUGUST",
-						"SEPTEMBER",
-						"OCTOBER",
-						"NOVEMBER",
-						"DECEMBER",
-					],
+			repeatMonths,
 			tag: tag.trim() || "Outros",
-			startDate: initial?.startDate ?? toYearMonth(),
-			endDate: hasEndMonth ? toYearMonth(endMonth) : undefined,
+			startDate: resolvedStartDate,
+			endDate: resolvedEndDate,
 		};
 	};
 
@@ -463,7 +510,7 @@ export function ContaForm() {
 				await updateConta({
 					id: editId,
 					...payload,
-					endDate: hasEndMonth ? toYearMonth(endMonth) : null,
+					endDate: payload.endDate ?? null,
 				});
 			} else {
 				await createConta(payload);
@@ -705,9 +752,23 @@ export function ContaForm() {
 			<ScreenBackground variant="light">
 				{headerBar}
 				<Box flex={1} justifyContent="center" paddingHorizontal="s24">
-					<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
-						Conta não encontrada.
-					</Text>
+					{isLoading ? (
+						<Box gap="s16">
+							{[0, 1, 2, 3].map((index) => (
+								<Box
+									backgroundColor="surfaceMuted"
+									borderRadius="s16"
+									height={theme.spacing.s56}
+									key={`conta-form-skeleton-${index}`}
+									opacity={0.8}
+								/>
+							))}
+						</Box>
+					) : (
+						<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
+							Conta não encontrada.
+						</Text>
+					)}
 				</Box>
 			</ScreenBackground>
 		);
@@ -829,61 +890,117 @@ export function ContaForm() {
 						<SegmentToggle
 							activeColor="success"
 							leftLabel="Sim"
-							onChange={setRepeatEveryMonth}
+							onChange={(next) => {
+								setRepeatEveryMonth(next);
+								if (next) {
+									setSelectedMonths([]);
+								} else if (selectedMonths.length === 0) {
+									const currentMonth = new Date().getMonth();
+									setSelectedMonths([MONTH_API_NAMES[currentMonth]]);
+								}
+							}}
 							rightLabel="Não"
 							value={repeatEveryMonth}
 						/>
 					</Box>
 
-					<Box gap="s8">
-						<Text color="textPrimary" fontWeight="semibold" preset="body_14/20">
-							Mês de encerramento
-						</Text>
-						<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
-							{endMonthLabel}
-						</Text>
-						<SegmentToggle
-							activeColor="success"
-							leftLabel="Sim"
-							onChange={(next) => {
-								setHasEndMonth(next);
-								if (next) {
-									openEndMonthPicker();
-								}
-							}}
-							rightLabel="Não"
-							value={hasEndMonth}
-						/>
-						{hasEndMonth ? (
-							<TouchableOpacityBox
-								accessibilityRole="button"
-								alignItems="center"
-								backgroundColor="surface"
-								borderRadius="s16"
-								flexDirection="row"
-								justifyContent="space-between"
-								onPress={openEndMonthPicker}
-								paddingHorizontal="s16"
-								paddingVertical="s14"
-								style={fieldBorderStyle}
-							>
-								<Text
-									color="textPrimary"
-									fontWeight="medium"
-									preset="body_14/20"
-									style={{ textTransform: "capitalize" }}
+					{!repeatEveryMonth ? (
+						<Box gap="s8">
+							<FieldLabel>MESES SELECIONADOS</FieldLabel>
+							<Box flexDirection="row" flexWrap="wrap" gap="s8">
+								{MONTH_API_NAMES.map((monthName, index) => {
+									const selected = selectedMonths.includes(monthName);
+									return (
+										<TouchableOpacityBox
+											key={monthName}
+											accessibilityRole="button"
+											alignItems="center"
+											backgroundColor={selected ? "primary" : "surface"}
+											borderRadius="s12"
+											justifyContent="center"
+											onPress={() => {
+												setSelectedMonths((current) =>
+													current.includes(monthName)
+														? current.filter((item) => item !== monthName)
+														: [...current, monthName],
+												);
+												setErrorMessage("");
+											}}
+											paddingHorizontal="s12"
+											paddingVertical="s10"
+											style={
+												selected
+													? undefined
+													: {
+															borderColor: theme.colors.border,
+															borderWidth: 1,
+															minWidth: theme.spacing.s56,
+														}
+											}
+										>
+											<Text
+												color={selected ? "white" : "textPrimary"}
+												fontWeight="semibold"
+												preset="body_12/14"
+											>
+												{MONTH_SHORT_LABELS[index]}
+											</Text>
+										</TouchableOpacityBox>
+									);
+								})}
+							</Box>
+						</Box>
+					) : (
+						<Box gap="s8">
+							<Text color="textPrimary" fontWeight="semibold" preset="body_14/20">
+								Mês de encerramento
+							</Text>
+							<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+								{endMonthLabel}
+							</Text>
+							<SegmentToggle
+								activeColor="success"
+								leftLabel="Sim"
+								onChange={(next) => {
+									setHasEndMonth(next);
+									if (next) {
+										openEndMonthPicker();
+									}
+								}}
+								rightLabel="Não"
+								value={hasEndMonth}
+							/>
+							{hasEndMonth ? (
+								<TouchableOpacityBox
+									accessibilityRole="button"
+									alignItems="center"
+									backgroundColor="surface"
+									borderRadius="s16"
+									flexDirection="row"
+									justifyContent="space-between"
+									onPress={openEndMonthPicker}
+									paddingHorizontal="s16"
+									paddingVertical="s14"
+									style={fieldBorderStyle}
 								>
-									{endMonthLabel}
-								</Text>
-								<Icon
-									color="neutral__06"
-									icon="Calendar"
-									size={18}
-									strokeWidth={ICON_STROKE}
-								/>
-							</TouchableOpacityBox>
-						) : null}
-					</Box>
+									<Text
+										color="textPrimary"
+										fontWeight="medium"
+										preset="body_14/20"
+										style={{ textTransform: "capitalize" }}
+									>
+										{endMonthLabel}
+									</Text>
+									<Icon
+										color="neutral__06"
+										icon="Calendar"
+										size={18}
+										strokeWidth={ICON_STROKE}
+									/>
+								</TouchableOpacityBox>
+							) : null}
+						</Box>
+					)}
 
 					<Box gap="s8" paddingBottom="s8">
 						<FieldLabel>CATEGORIA</FieldLabel>

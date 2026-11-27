@@ -28,6 +28,8 @@ type ChatAudioBubbleProps = {
 	audioUri: string;
 	durationLabel: string;
 	durationMillis?: number;
+	/** Quando true, ocupa a largura do pai em vez de % da tela (composer). */
+	compact?: boolean;
 };
 
 function formatPlaybackTime(seconds: number): string {
@@ -42,9 +44,12 @@ export function ChatAudioBubble({
 	audioUri,
 	durationLabel,
 	durationMillis = 0,
+	compact = false,
 }: ChatAudioBubbleProps) {
 	const { width: windowWidth } = useWindowDimensions();
-	const bubbleWidth = Math.round(windowWidth * BUBBLE_WIDTH_RATIO);
+	const bubbleWidth = compact
+		? undefined
+		: Math.round(windowWidth * BUBBLE_WIDTH_RATIO);
 	const { activeMessageId, setActiveMessageId } = useChatAudioPlayback();
 
 	const player = useAudioPlayer({ uri: audioUri }, { updateInterval: 200 });
@@ -114,17 +119,20 @@ export function ChatAudioBubble({
 		<Box
 			backgroundColor="navy"
 			borderRadius="s16"
+			flex={compact ? 1 : undefined}
 			flexDirection="row"
-			gap="s10"
+			gap="s12"
 			paddingHorizontal="s12"
 			paddingVertical="s12"
-			style={{ width: bubbleWidth }}
+			style={bubbleWidth ? { width: bubbleWidth } : { minWidth: 0 }}
 		>
 			<TouchableOpacityBox
 				accessibilityLabel={isPlaying ? "Pausar áudio" : "Reproduzir áudio"}
 				accessibilityRole="button"
 				alignItems="center"
 				alignSelf="center"
+				backgroundColor="midnight"
+				borderRadius="s50"
 				height={PLAY_SIZE}
 				justifyContent="center"
 				onPress={() => {
@@ -133,16 +141,16 @@ export function ChatAudioBubble({
 				width={PLAY_SIZE}
 			>
 				<Icon
-					color="whiteMuted"
+					color="white"
 					icon={isPlaying ? "Pause" : "Play"}
 					size={PLAY_ICON_SIZE}
 					strokeWidth={2.2}
 				/>
 			</TouchableOpacityBox>
 
-			<Box flex={1} gap="s6">
-				<Box height={WAVEFORM_ROW_HEIGHT} justifyContent="center" overflow="visible">
-					<Box alignItems="center" flexDirection="row" height="100%">
+			<Box flex={1} gap="s6" style={{ minWidth: 0 }}>
+				<Box height={WAVEFORM_ROW_HEIGHT} justifyContent="center" overflow="hidden">
+					<Box alignItems="center" flexDirection="row" height="100%" paddingRight="s4">
 						{WAVEFORM_HEIGHTS.map((height, index) => {
 							const barProgress =
 								index / Math.max(WAVEFORM_HEIGHTS.length - 1, 1);
@@ -161,7 +169,7 @@ export function ChatAudioBubble({
 										borderRadius="s2"
 										height={height}
 										opacity={isPlayed ? 1 : 0.4}
-										width={3}
+										width={2}
 									/>
 								</Box>
 							);

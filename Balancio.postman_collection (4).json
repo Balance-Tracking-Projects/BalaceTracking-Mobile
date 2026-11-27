@@ -452,7 +452,8 @@
                   "value": "2026"
                 }
               ]
-            }
+            },
+            "description": "Backend oficial: GET /transactions/monthly → APIResponse<List<TransactionResponse>>. Não existe TransactionMonthlyResponse com totalExpense no código atual do balancio-api."
           },
           "response": []
         },
@@ -614,15 +615,85 @@
             },
             "method": "POST",
             "header": [],
+            "url": {
+              "raw": "{{API_URL}}/customer/financial",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "financial"
+              ]
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"salary\": 3800,\n    \"balance\": 12000\n}",
+              "raw": "{\n    \"salary\": 3800,\n    \"balance\": 12000,\n    \"defaultMonthlyBudget\": 2500\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Atualizar dados financeiros parcialmente",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
             },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{API_URL}}/customer/financial",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "customer",
+                "financial"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"salary\": 4100,\n    \"defaultMonthlyBudget\": 2500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar dados financeiros",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
             "url": {
               "raw": "{{API_URL}}/customer/financial",
               "host": [
@@ -773,6 +844,285 @@
               ]
             },
             "description": "Generated from cURL: curl --request DELETE 'http://localhost:8080/customer/budget?month=9&year=2026' \\\n--header 'Authorization: {{bearer_token_149p}}'"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Recurring Transaction",
+      "item": [
+        {
+          "name": "Criar recorrência - Mensalidade da academia",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/recurring",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "recurring"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"Mensalidade da academia\",\n    \"amountType\": \"FIXED\",\n    \"amount\": 129.9,\n    \"transactionType\": \"EXPENSE\",\n    \"dueDay\": 5,\n    \"recurrenceType\": \"EVERY_MONTH\",\n    \"tag\": \"Saúde\",\n    \"startDate\": \"2026-09\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Criar recorrência - IPVA",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/recurring",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "recurring"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"IPVA\",\n    \"amountType\": \"VARIABLE\",\n    \"amount\": null,\n    \"transactionType\": \"EXPENSE\",\n    \"dueDay\": 15,\n    \"recurrenceType\": \"SELECTED_MONTHS\",\n    \"repeatMonths\": [\"JANUARY\", \"FEBRUARY\", \"MARCH\"],\n    \"tag\": \"impostos\",\n    \"startDate\": \"2026-01\",\n    \"endDate\": \"2027-03\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Criar recorrência - Salário",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/recurring",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "recurring"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"Salário\",\n    \"amountType\": \"FIXED\",\n    \"amount\": 3800,\n    \"transactionType\": \"INCOME\",\n    \"dueDay\": 5,\n    \"recurrenceType\": \"EVERY_MONTH\",\n    \"tag\": \"Salário\",\n    \"startDate\": \"2026-09\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar recorrências",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/recurring",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "recurring"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar recorrência",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/recurring/{{id}}",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "recurring",
+                "{{id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Atualizar recorrência",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/recurring/{{id}}",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "recurring",
+                "{{id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"IPVA atualizado\",\n    \"endDate\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Deletar recorrência",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transactions/recurring/{{id}}",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transactions",
+                "recurring",
+                "{{id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Concluir ocorrência recorrente",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{auth_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{API_URL}}/transaction/recurring/{{id}}/complete",
+              "host": [
+                "{{API_URL}}"
+              ],
+              "path": [
+                "transaction",
+                "recurring",
+                "{{id}}",
+                "complete"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"month\": \"2026-11\",\n    \"amount\": 129.9\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }

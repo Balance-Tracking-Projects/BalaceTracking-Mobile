@@ -1,11 +1,11 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import Constants from "expo-constants";
 
+import { userService } from "@services/user.service";
 import { sessionStore } from "@store/sessionStore";
 import { userStore } from "@store/userStore";
 
 const MOCK_ENTRIES_COUNT = 0;
-const MOCK_TOTAL_AMOUNT = 0;
 /** Placeholder até o login retornar `customer.salary` / `customer.balance`. */
 const PLACEHOLDER_SALARY = 0;
 const PLACEHOLDER_BALANCE = 0;
@@ -45,18 +45,37 @@ export function useAccount() {
 		[firstName, name],
 	);
 
-	const summaryLabel = `${MOCK_ENTRIES_COUNT} lançamentos · ${formatCurrency(MOCK_TOTAL_AMOUNT)} no total`;
-
 	const salaryValue = salary ?? PLACEHOLDER_SALARY;
 	const balanceValue = balance ?? PLACEHOLDER_BALANCE;
 
 	const monthlyBudgetLabel = formatCurrency(salaryValue);
 	const accountBalanceLabel = formatCurrency(balanceValue);
 
-	const version =
+	const appVersion =
 		Constants.expoConfig?.version ??
 		Constants.nativeAppVersion ??
 		"1.0.0";
+	const version = `Beta ${appVersion}`;
+
+	useEffect(() => {
+		let active = true;
+
+		void userService
+			.getFinancial()
+			.then((financial) => {
+				if (!active || !financial) {
+					return;
+				}
+				userStore
+					.getState()
+					.setFinancial(financial.salary ?? 0, financial.balance ?? 0);
+			})
+			.catch(() => undefined);
+
+		return () => {
+			active = false;
+		};
+	}, []);
 
 	const signOut = useCallback(() => {
 		sessionStore.getState().signOut();
@@ -66,7 +85,6 @@ export function useAccount() {
 		displayName,
 		email,
 		initials,
-		summaryLabel,
 		currencyLabel: MOCK_CURRENCY_LABEL,
 		monthlyBudgetLabel,
 		accountBalanceLabel,

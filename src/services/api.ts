@@ -26,12 +26,15 @@ const STATUS_MESSAGES: Record<number, string> = {
 	503: "Serviço indisponível",
 };
 
+const normalizedBaseUrl = EnvConfig.BASE_URL.replace(/\/+$/, "");
+
 export const apiConfig = axios.create({
-	baseURL: EnvConfig.BASE_URL,
+	baseURL: normalizedBaseUrl,
 	timeout: REQUEST_TIMEOUT_MS,
 	headers: {
 		"Content-Type": "application/json",
 		Accept: "application/json",
+		"ngrok-skip-browser-warning": "true",
 	},
 });
 
@@ -73,6 +76,7 @@ function fallbackMessage(status?: number): string {
 apiConfig.interceptors.request.use(
 	async (config: InternalAxiosRequestConfig) => {
 		config.headers.set(DEVICE_ID_HEADER, await getDeviceId());
+		config.headers.set("ngrok-skip-browser-warning", "true");
 
 		const parsed = safeParseAxiosRequestData(config.data);
 

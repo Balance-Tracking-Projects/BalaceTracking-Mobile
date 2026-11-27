@@ -1,4 +1,5 @@
 import { useNavigation, useRoute } from "@react-navigation/native";
+import { ActivityIndicator } from "react-native";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Button } from "@components/Button";
@@ -9,6 +10,7 @@ import { ScreenBackground } from "@components/ScreenBackground";
 import { Text } from "@components/Text";
 import { useSetMonthlyBudget } from "@hooks/useSetMonthlyBudget";
 import type { AppRouteProp, TAppStackNavigationProp } from "@routes/types";
+import { theme } from "@theme/theme";
 
 export function SetMonthlyBudget() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
@@ -17,6 +19,7 @@ export function SetMonthlyBudget() {
 	const {
 		budgetDisplay,
 		suggestedDisplay,
+		isLoadingSuggestion,
 		isSubmitting,
 		errorMessage,
 		canSubmit,
@@ -74,7 +77,24 @@ export function SetMonthlyBudget() {
 						/>
 					</Box>
 
-					{suggestedDisplay ? (
+					{isLoadingSuggestion ? (
+						<Box
+							alignItems="center"
+							alignSelf="flex-start"
+							backgroundColor="surfaceMuted"
+							borderRadius="s50"
+							flexDirection="row"
+							gap="s8"
+							marginTop="s16"
+							paddingHorizontal="s14"
+							paddingVertical="s10"
+						>
+							<ActivityIndicator color={theme.colors.primary} size="small" />
+							<Text color="primary" fontWeight="semibold" preset="body_12/14">
+								Carregando sugestão…
+							</Text>
+						</Box>
+					) : suggestedDisplay ? (
 						<TouchableOpacityBox
 							accessibilityRole="button"
 							alignSelf="flex-start"

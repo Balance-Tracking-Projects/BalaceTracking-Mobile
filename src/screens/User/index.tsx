@@ -118,23 +118,8 @@ function SettingsSection({ title, children }: SettingsSectionProps) {
 export function User() {
 	const navigation = useNavigation<TAppTabCompositeNavigationProp>();
 	const insets = useSafeAreaInsets();
-	const {
-		displayName,
-		initials,
-		summaryLabel,
-		currencyLabel,
-		monthlyBudgetLabel,
-		accountBalanceLabel,
-		version,
-		entriesCount,
-		signOut,
-	} = useAccount();
-	const {
-		defaultTags,
-		customTags,
-		isLoading: isTagsLoading,
-		errorMessage: tagsErrorMessage,
-	} = useTags();
+	const { initials, displayName, version, signOut } = useAccount();
+	const { isLoading: isTagsLoading, errorMessage: tagsErrorMessage } = useTags();
 
 	const isScreenLoading = isTagsLoading;
 
@@ -165,8 +150,8 @@ export function User() {
 								{initials}
 							</Text>
 						</Box>
-						<Text color="whiteMuted" fontWeight="medium" preset="body_14/20">
-							{summaryLabel}
+						<Text color="white" fontWeight="semibold" preset="body_14/20">
+							{displayName}
 						</Text>
 					</>
 				)}
@@ -196,50 +181,46 @@ export function User() {
 							<UserScreenSkeleton />
 						) : (
 							<>
-								<SettingsSection title="Perfil">
-									<SettingsRow
-										label="Nome"
-										showDivider
-										trailing="edit"
-										value={displayName}
-									/>
-									<SettingsRow
-										label="Moeda"
-										trailing="chevron"
-										value={currencyLabel}
-									/>
-								</SettingsSection>
-
-								<SettingsSection title="Finanças">
-									<SettingsRow
-										label="Orçamento mensal"
-										showDivider
-										trailing="edit"
-										value={monthlyBudgetLabel}
-									/>
-									<SettingsRow
-										label="Saldo em conta"
-										trailing="edit"
-										value={accountBalanceLabel}
-									/>
+								<SettingsSection title="Sobre">
+									<SettingsRow label="Versão" value={version} />
 								</SettingsSection>
 
 								<CategoriesSection
-									customTags={customTags}
-									defaultTags={defaultTags}
 									errorMessage={tagsErrorMessage}
 									onManageCategories={() =>
 										navigation.navigate("manageCategories")
 									}
 								/>
 
-								<SettingsSection title="Sobre">
-									<SettingsRow label="Versão" showDivider value={version} />
-									<SettingsRow
-										label="Lançamentos registrados"
-										value={String(entriesCount)}
+								<TouchableOpacityBox
+									accessibilityLabel="Orçamento mensal padrão"
+									accessibilityRole="button"
+									activeOpacity={0.85}
+									alignItems="center"
+									backgroundColor="surface"
+									borderColor="border"
+									borderRadius="s20"
+									borderWidth={1}
+									flexDirection="row"
+									justifyContent="space-between"
+									onPress={() => navigation.navigate("defaultMonthlyBudget")}
+									paddingHorizontal="s20"
+									paddingVertical="s16"
+								>
+									<Text
+										color="textPrimary"
+										fontWeight="medium"
+										preset="body_14/20"
+									>
+										Orçamento mensal padrão
+									</Text>
+									<Icon
+										color="neutral__06"
+										icon="ChevronRight"
+										size={ROW_ICON_SIZE}
+										strokeWidth={ICON_STROKE_WIDTH}
 									/>
-								</SettingsSection>
+								</TouchableOpacityBox>
 
 								<TouchableOpacityBox
 									accessibilityLabel="Sair da conta"

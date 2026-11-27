@@ -16,6 +16,7 @@ import {
 import {
 	ApiError,
 	type AuthTokens,
+	type CreateFinancialData,
 	type Customer,
 	type CustomerFinancial,
 	type FinancialData,
@@ -26,6 +27,7 @@ import {
 	type RegisterCredentials,
 	type RegisterResult,
 	type SaveBudgetInput,
+	type UpdateFinancialData,
 } from "@domain/auth";
 
 const AUTH_REGISTER_PATH = "/auth/register";
@@ -201,13 +203,15 @@ export async function login(
 	}
 }
 
-export async function saveFinancial(
-	data: FinancialData,
+/** Setup inicial — POST /customer/financial */
+export async function createFinancial(
+	data: CreateFinancialData,
 ): Promise<FinancialResult> {
 	try {
 		const response = await apiConfig.post<unknown>(CUSTOMER_FINANCIAL_PATH, {
 			salary: data.salary,
 			balance: data.balance,
+			defaultMonthlyBudget: data.defaultMonthlyBudget,
 		});
 
 		return {
@@ -217,9 +221,45 @@ export async function saveFinancial(
 			),
 		};
 	} catch (error) {
-		recordServiceError("saveFinancial", error);
+		recordServiceError("createFinancial", error);
 		throw toServiceError(error);
 	}
+}
+
+/** Atualização — PATCH /customer/financial */
+export async function updateFinancial(
+	data: UpdateFinancialData,
+): Promise<FinancialResult> {
+	try {
+		const response = await apiConfig.patch<unknown>(CUSTOMER_FINANCIAL_PATH, {
+			...(data.salary !== undefined ? { salary: data.salary } : {}),
+			...(data.balance !== undefined ? { balance: data.balance } : {}),
+			...(data.defaultMonthlyBudget !== undefined
+				? { defaultMonthlyBudget: data.defaultMonthlyBudget }
+				: {}),
+		});
+
+		return {
+			message: getBackendMessage(
+				response.data,
+				"Dados atualizados com sucesso.",
+			),
+		};
+	} catch (error) {
+		recordServiceError("updateFinancial", error);
+		throw toServiceError(error);
+	}
+}
+
+/** @deprecated Preferir createFinancial (POST) ou updateFinancial (PATCH). */
+export async function saveFinancial(
+	data: FinancialData,
+): Promise<FinancialResult> {
+	return createFinancial({
+		salary: data.salary,
+		balance: data.balance,
+		defaultMonthlyBudget: data.defaultMonthlyBudget ?? 0,
+	});
 }
 
 function parseCustomerFinancial(payload: unknown): CustomerFinancial | null {
@@ -343,6 +383,8 @@ export async function deleteBudget(
 export const userService = {
 	register,
 	login,
+	createFinancial,
+	updateFinancial,
 	saveFinancial,
 	getFinancial,
 	getBudget,

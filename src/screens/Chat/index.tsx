@@ -75,11 +75,32 @@ export function Chat() {
 		isLoadingHistory,
 		isRefreshingHistory,
 		hasMoreHistory,
+		pendingAudio,
 		isRecording,
 		sendTextMessage,
-		toggleRecording,
+		startRecording,
+		stopRecording,
+		cancelRecording,
+		discardPendingAudio,
+		sendPendingAudio,
 		refreshHistory,
 	} = useChat();
+
+	const activePage = tabPageStore((state) => state.activePage);
+
+	useFocusEffect(
+		useCallback(() => {
+			return () => {
+				void cancelRecording();
+			};
+		}, [cancelRecording]),
+	);
+
+	useEffect(() => {
+		if (activePage !== "chat") {
+			void cancelRecording();
+		}
+	}, [activePage, cancelRecording]);
 
 	const scrollToLatest = useCallback((animated = false) => {
 		requestAnimationFrame(() => {
@@ -117,11 +138,20 @@ export function Chat() {
 
 	useFocusEffect(
 		useCallback(() => {
-			needsInitialPinRef.current = true;
 			stickToBottomRef.current = true;
 			pendingPrependAdjustRef.current = null;
+
+			// Evita sumir as mensagens (opacity 0) ao voltar de telas como
+			// Gerenciar categorias — só esconde no pin inicial sem histórico.
+			if (messages.length > 0) {
+				needsInitialPinRef.current = false;
+				pinToBottomSilently();
+				return;
+			}
+
+			needsInitialPinRef.current = true;
 			setIsListPinned(false);
-		}, []),
+		}, [messages.length, pinToBottomSilently]),
 	);
 
 	useEffect(() => {
@@ -328,7 +358,7 @@ export function Chat() {
 									paddingBottom: LIST_PADDING_BOTTOM,
 								}}
 								keyboardDismissMode="interactive"
-								keyboardShouldPersistTaps="handled"
+								keyboardShouldPersistTaps="always"
 								nestedScrollEnabled
 								maintainVisibleContentPosition={{
 									autoscrollToTopThreshold: 0,
@@ -398,15 +428,25 @@ export function Chat() {
 								isRecording={isRecording}
 								isSubmitting={isSubmitting}
 								onChangeText={setDraft}
+								onDiscardPendingAudio={discardPendingAudio}
 								onSelectSuggestion={setDraft}
 								onSend={() => {
 									stickToBottomRef.current = true;
 									void sendTextMessage();
 								}}
-								onToggleRecording={() => {
+								onSendPendingAudio={() => {
 									stickToBottomRef.current = true;
-									void toggleRecording();
+									void sendPendingAudio();
 								}}
+								onStartRecording={() => {
+									stickToBottomRef.current = true;
+									void startRecording();
+								}}
+								onStopRecording={() => {
+									stickToBottomRef.current = true;
+									void stopRecording();
+								}}
+								pendingAudio={pendingAudio}
 								suggestions={suggestions}
 								value={draft}
 							/>

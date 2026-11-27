@@ -1,5 +1,10 @@
+import { useEffect } from "react";
 import { Modal, Pressable, StyleSheet } from "react-native";
-import { BlurView } from "expo-blur";
+import Animated, {
+	useAnimatedStyle,
+	useSharedValue,
+	withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
@@ -10,6 +15,7 @@ import { theme } from "@theme/theme";
 const HANDLE_WIDTH = theme.spacing.s40;
 const HANDLE_HEIGHT = theme.spacing.s4;
 const ICON_STROKE_WIDTH = 2;
+const SHEET_ANIMATION_MS = 220;
 
 export type SortOption = "recente" | "antigo" | "maior" | "menor";
 
@@ -34,118 +40,140 @@ export function SortEntriesModal({
 	onClose,
 }: SortEntriesModalProps) {
 	const insets = useSafeAreaInsets();
+	const sheetTranslateY = useSharedValue(48);
+	const overlayOpacity = useSharedValue(0);
+
+	useEffect(() => {
+		if (!visible) {
+			sheetTranslateY.value = 48;
+			overlayOpacity.value = 0;
+			return;
+		}
+
+		overlayOpacity.value = withTiming(1, { duration: SHEET_ANIMATION_MS });
+		sheetTranslateY.value = withTiming(0, { duration: SHEET_ANIMATION_MS });
+	}, [overlayOpacity, sheetTranslateY, visible]);
+
+	const sheetStyle = useAnimatedStyle(() => ({
+		transform: [{ translateY: sheetTranslateY.value }],
+	}));
+
+	const overlayStyle = useAnimatedStyle(() => ({
+		opacity: overlayOpacity.value,
+	}));
 
 	return (
 		<Modal
-			animationType="slide"
+			animationType="none"
 			onRequestClose={onClose}
 			statusBarTranslucent
 			transparent
 			visible={visible}
 		>
 			<Box flex={1} justifyContent="flex-end">
-				<Pressable onPress={onClose} style={StyleSheet.absoluteFill}>
-					<BlurView
-						intensity={28}
-						style={StyleSheet.absoluteFill}
-						tint="dark"
-					/>
-					<Box
-						pointerEvents="none"
-						style={[
-							StyleSheet.absoluteFill,
-							{ backgroundColor: "rgba(9, 34, 56, 0.28)" },
-						]}
-					/>
-				</Pressable>
-
-				<Box
-					backgroundColor="surface"
-					borderTopLeftRadius="s28"
-					borderTopRightRadius="s28"
-					gap="s20"
-					paddingHorizontal="s20"
-					paddingTop="s12"
-					style={{ paddingBottom: Math.max(insets.bottom, theme.spacing.s24) }}
-				>
-					<Box alignItems="center" marginBottom="s4">
+				<Animated.View style={[StyleSheet.absoluteFill, overlayStyle]}>
+					<Pressable onPress={onClose} style={StyleSheet.absoluteFill}>
 						<Box
-							backgroundColor="border"
-							borderRadius="s50"
-							height={HANDLE_HEIGHT}
-							width={HANDLE_WIDTH}
+							pointerEvents="none"
+							style={[
+								StyleSheet.absoluteFill,
+								{ backgroundColor: "rgba(9, 34, 56, 0.45)" },
+							]}
 						/>
-					</Box>
+					</Pressable>
+				</Animated.View>
 
-					<Box
-						alignItems="center"
-						flexDirection="row"
-						justifyContent="space-between"
-					>
-						<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
-							Ordenar por
-						</Text>
-						<TouchableOpacityBox
-							accessibilityLabel="Fechar"
-							accessibilityRole="button"
-							alignItems="center"
-							height={theme.spacing.s40}
-							justifyContent="center"
-							onPress={onClose}
-							width={theme.spacing.s40}
-						>
-							<Icon
-								color="textSecondary"
-								icon="X"
-								size={theme.spacing.s20}
-								strokeWidth={ICON_STROKE_WIDTH}
-							/>
-						</TouchableOpacityBox>
-					</Box>
-
+				<Animated.View style={sheetStyle}>
 					<Box
 						backgroundColor="surface"
-						borderRadius="s20"
-						overflow="hidden"
+						borderTopLeftRadius="s28"
+						borderTopRightRadius="s28"
+						gap="s20"
+						paddingHorizontal="s20"
+						paddingTop="s12"
 						style={{
-							borderColor: theme.colors.border,
-							borderWidth: 1,
+							paddingBottom: Math.max(insets.bottom, theme.spacing.s24),
 						}}
 					>
-						{SORT_OPTIONS.map((option, index) => {
-							const isSelected = option.value === selected;
+						<Box alignItems="center" marginBottom="s4">
+							<Box
+								backgroundColor="border"
+								borderRadius="s50"
+								height={HANDLE_HEIGHT}
+								width={HANDLE_WIDTH}
+							/>
+						</Box>
 
-							return (
-								<TouchableOpacityBox
-									accessibilityRole="button"
-									accessibilityState={{ selected: isSelected }}
-									activeOpacity={0.85}
-									backgroundColor={isSelected ? "surfaceMuted" : "transparent"}
-									key={option.value}
-									onPress={() => onSelect(option.value)}
-									paddingHorizontal="s16"
-									paddingVertical="s16"
-									style={
-										index < SORT_OPTIONS.length - 1
-											? {
-													borderBottomColor: theme.colors.border,
-													borderBottomWidth: StyleSheet.hairlineWidth,
-												}
-											: undefined
-									}
-								>
-									<Text
-										color={isSelected ? "primary" : "textPrimary"}
-										fontWeight={isSelected ? "semibold" : "medium"}
-										preset="body_14/20"
+						<Box
+							alignItems="center"
+							flexDirection="row"
+							justifyContent="space-between"
+						>
+							<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
+								Ordenar por
+							</Text>
+							<TouchableOpacityBox
+								accessibilityLabel="Fechar"
+								accessibilityRole="button"
+								alignItems="center"
+								height={theme.spacing.s40}
+								justifyContent="center"
+								onPress={onClose}
+								width={theme.spacing.s40}
+							>
+								<Icon
+									color="textSecondary"
+									icon="X"
+									size={theme.spacing.s20}
+									strokeWidth={ICON_STROKE_WIDTH}
+								/>
+							</TouchableOpacityBox>
+						</Box>
+
+						<Box
+							backgroundColor="surface"
+							borderRadius="s20"
+							overflow="hidden"
+							style={{
+								borderColor: theme.colors.border,
+								borderWidth: 1,
+							}}
+						>
+							{SORT_OPTIONS.map((option, index) => {
+								const isSelected = option.value === selected;
+
+								return (
+									<TouchableOpacityBox
+										accessibilityRole="button"
+										accessibilityState={{ selected: isSelected }}
+										activeOpacity={0.85}
+										backgroundColor={isSelected ? "surfaceMuted" : "transparent"}
+										key={option.value}
+										onPress={() => onSelect(option.value)}
+										paddingHorizontal="s16"
+										paddingVertical="s16"
+										style={
+											index < SORT_OPTIONS.length - 1
+												? {
+														borderBottomColor: theme.colors.border,
+														borderBottomWidth: StyleSheet.hairlineWidth,
+													}
+												: undefined
+										}
 									>
-										{option.label}
-									</Text>
-								</TouchableOpacityBox>
-							);
-						})}
+										<Text
+											color={isSelected ? "primary" : "textPrimary"}
+											fontWeight={isSelected ? "semibold" : "medium"}
+											preset="body_14/20"
+										>
+											{option.label}
+										</Text>
+									</TouchableOpacityBox>
+								);
+							})}
+						</Box>
 					</Box>
-				</Box>
+				</Animated.View>
 			</Box>
 		</Modal>
 	);

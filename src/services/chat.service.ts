@@ -21,6 +21,7 @@ import {
 	isRecord,
 	toApiError,
 } from "@utils/requestError";
+import { toApiLocalDateTime } from "@utils/parseApiDateTime";
 
 const TRANSACTIONS_PATH = "/transactions";
 const TRANSACTIONS_HISTORY_PATH = "/transactions/history";
@@ -31,7 +32,7 @@ const TRANSACTIONS_RANK_PATH = "/transactions/monthly/rank";
 const COST_TIMEOUT_MS = 60_000;
 
 function formatMessageDate(date = new Date()): string {
-	return date.toISOString().replace(/Z$/, "");
+	return toApiLocalDateTime(date);
 }
 
 function asString(value: unknown): string | undefined {
@@ -113,10 +114,12 @@ function parseCreateCostResult(payload: unknown): CreateCostResult {
 		parseCostRecord(payload) ??
 		(isRecord(payload.cost) ? parseCostRecord(payload.cost) : undefined);
 
-	const message =
-		asString(payload.message) ??
-		asString(payload.mensagem) ??
-		getBackendMessage(payload, "Gasto processado com sucesso.");
+	const fallbackMessage = "Gasto processado com sucesso.";
+	const message = cost
+		? (asString(payload.message) ?? asString(payload.mensagem) ?? "")
+		: (asString(payload.message) ??
+			asString(payload.mensagem) ??
+			getBackendMessage(payload, fallbackMessage));
 
 	return {
 		message,
@@ -323,6 +326,28 @@ export async function getCostHistory(page: number): Promise<CostHistoryPage> {
 	}
 }
 
+function parseAmountType(
+	value: unknown,
+): MonthlyCostItem["amountType"] | undefined {
+	return value === "FIXED" || value === "VARIABLE" ? value : undefined;
+}
+
+function parseYearMonth(value: unknown): string | undefined {
+	if (typeof value === "string" && /^\d{4}-\d{2}/.test(value)) {
+		return value.slice(0, 7);
+	}
+
+	if (isRecord(value)) {
+		const year = asNumber(value.year);
+		const month = asNumber(value.month);
+		if (year !== undefined && month !== undefined) {
+			return `${year}-${String(month).padStart(2, "0")}`;
+		}
+	}
+
+	return undefined;
+}
+
 function parseMonthlyCostItem(value: unknown): MonthlyCostItem | undefined {
 	if (!isRecord(value)) {
 		return undefined;
@@ -355,12 +380,18 @@ function parseMonthlyCostItem(value: unknown): MonthlyCostItem | undefined {
 		description: asString(value.description) ?? asString(value.descricao),
 		message: asString(value.message) ?? asString(value.mensagem),
 		price: price ?? 0,
-		spentDate: asString(value.spentDate) ?? asString(value.date),
+		spentDate:
+			asString(value.spentDate) ??
+			asString(value.date) ??
+			asString(value.recurringPlannedDate),
 		createdDate: asString(value.createdDate),
 		tags,
 		customerId: asString(value.customerId),
 		type,
+		amountType: parseAmountType(value.amountType),
 		recurringTransactionId: asString(value.recurringTransactionId),
+		recurringReferenceMonth: parseYearMonth(value.recurringReferenceMonth),
+		recurringPlannedDate: asString(value.recurringPlannedDate),
 		status: asString(value.status),
 	};
 }
@@ -482,6 +513,31 @@ function parseGroupedCosts(
 	};
 }
 
+function parseMonthlyTotals(payload: unknown): {
+	totalExpense?: number;
+	totalIncome?: number;
+	totalPlannedExpense?: number;
+	totalPlannedIncome?: number;
+} {
+	if (!isRecord(payload)) {
+		return {};
+	}
+
+	const content = isRecord(payload.content) ? payload.content : payload;
+
+	return {
+		totalExpense:
+			asNumber(content.totalExpense) ?? asNumber(payload.totalExpense),
+		totalIncome: asNumber(content.totalIncome) ?? asNumber(payload.totalIncome),
+		totalPlannedExpense:
+			asNumber(content.totalPlannedExpense) ??
+			asNumber(payload.totalPlannedExpense),
+		totalPlannedIncome:
+			asNumber(content.totalPlannedIncome) ??
+			asNumber(payload.totalPlannedIncome),
+	};
+}
+
 function parseListCostsByMonth(payload: unknown): ListCostsByMonthResult {
 	const grouped = parseGroupedCosts(payload);
 	const envelope = Array.isArray(payload)
@@ -494,22 +550,40 @@ function parseListCostsByMonth(payload: unknown): ListCostsByMonthResult {
 	const message = envelope
 		? asString(envelope.message) ?? asString(envelope.mensagem)
 		: undefined;
+	const totals = parseMonthlyTotals(payload);
 
 	if (grouped) {
 		return {
 			items: grouped.items,
 			categories: grouped.categories,
+			totalExpense: totals.totalExpense,
+			totalIncome: totals.totalIncome,
+			totalPlannedExpense: totals.totalPlannedExpense,
+			totalPlannedIncome: totals.totalPlannedIncome,
 			message,
 			raw: payload,
 		};
 	}
 
-	const items = extractMonthlyCostArray(payload)
+	const root = isRecord(payload)
+		? isRecord(payload.content)
+			? payload.content
+			: payload
+		: null;
+	const transactions = root && Array.isArray(root.transactions)
+		? root.transactions
+		: extractMonthlyCostArray(payload);
+
+	const items = transactions
 		.map(parseMonthlyCostItem)
 		.filter((item): item is MonthlyCostItem => Boolean(item));
 
 	return {
 		items,
+		totalExpense: totals.totalExpense,
+		totalIncome: totals.totalIncome,
+		totalPlannedExpense: totals.totalPlannedExpense,
+		totalPlannedIncome: totals.totalPlannedIncome,
 		message,
 		raw: payload,
 	};
@@ -518,6 +592,7 @@ function parseListCostsByMonth(payload: unknown): ListCostsByMonthResult {
 /**
  * GET /transactions/monthly?month=&year=
  * Lista gastos do mês para a sessão Gastos.
+ * (Postman/backend: GET — response APIResponse<List<TransactionResponse>>)
  */
 export async function listCostsByMonth(
 	month: number,
@@ -816,6 +891,27 @@ export async function updateTransaction(
 	}
 }
 
+/** DELETE /transactions/:id */
+export async function deleteTransaction(id: string): Promise<void> {
+	const trimmed = id.trim();
+
+	if (!trimmed) {
+		throw new ApiError(400, "Lançamento inválido.");
+	}
+
+	try {
+		await apiConfig.delete<unknown>(
+			`${TRANSACTIONS_PATH}/${encodeURIComponent(trimmed)}`,
+			{
+				timeout: COST_TIMEOUT_MS,
+			},
+		);
+	} catch (error) {
+		recordServiceError("deleteTransaction", error);
+		throw toServiceError(error);
+	}
+}
+
 export const chatService = {
 	createCost,
 	getCostHistory,
@@ -824,4 +920,5 @@ export const chatService = {
 	listMonthlyRank,
 	listTransactionSuggestions,
 	updateTransaction,
+	deleteTransaction,
 };

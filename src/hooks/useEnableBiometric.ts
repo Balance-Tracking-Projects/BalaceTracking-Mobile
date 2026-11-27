@@ -5,7 +5,7 @@ import { pendingBiometricStore } from "@store/pendingBiometricStore";
 import { userStore } from "@store/userStore";
 import { tabPageStore } from "@store/tabPageStore";
 import { biometricStorage } from "@utils/biometricStorage";
-import { resolveRouteAfterBiometric } from "@utils/postAuthNavigation";
+import { resolveRouteAfterBiometricAsync } from "@utils/postAuthNavigation";
 import type { AppInitialRoute } from "@store/sessionStore";
 
 type UseEnableBiometricParams = {
@@ -22,9 +22,9 @@ export function useEnableBiometric({
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [errorMessage, setErrorMessage] = useState("");
 
-	const finish = useCallback(() => {
+	const finish = useCallback(async () => {
 		clearPending();
-		const nextRoute = resolveRouteAfterBiometric(
+		const nextRoute = await resolveRouteAfterBiometricAsync(
 			userStore.getState().hasSalary,
 		);
 		if (nextRoute === "appTabNavigator") {
@@ -51,7 +51,7 @@ export function useEnableBiometric({
 			}
 
 			await saveBiometricCredentials(email, password);
-			finish();
+			await finish();
 		} catch {
 			setErrorMessage("Não foi possível ativar a biometria.");
 		} finally {
@@ -72,7 +72,7 @@ export function useEnableBiometric({
 		}
 
 		await biometricStorage.declinePrompt();
-		finish();
+		await finish();
 	}, [finish, isSubmitting]);
 
 	return {

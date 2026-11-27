@@ -39,6 +39,19 @@ export type LoginResult = AuthTokens & {
 export type FinancialData = {
 	salary: number;
 	balance: number;
+	defaultMonthlyBudget?: number;
+};
+
+export type CreateFinancialData = {
+	salary: number;
+	balance: number;
+	defaultMonthlyBudget: number;
+};
+
+export type UpdateFinancialData = {
+	salary?: number;
+	balance?: number;
+	defaultMonthlyBudget?: number;
 };
 
 export type CustomerFinancial = {

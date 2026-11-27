@@ -30,11 +30,13 @@ export function useSetMonthlyBudget({
 }: UseSetMonthlyBudgetParams) {
 	const [digits, setDigits] = useState(() => budgetToDigits(initialBudget));
 	const [suggestedBudget, setSuggestedBudget] = useState<number | undefined>();
+	const [isLoadingSuggestion, setIsLoadingSuggestion] = useState(true);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [errorMessage, setErrorMessage] = useState("");
 
 	useEffect(() => {
 		let cancelled = false;
+		setIsLoadingSuggestion(true);
 
 		void userService
 			.getFinancial()
@@ -48,7 +50,12 @@ export function useSetMonthlyBudget({
 					setSuggestedBudget(suggested);
 				}
 			})
-			.catch(() => undefined);
+			.catch(() => undefined)
+			.finally(() => {
+				if (!cancelled) {
+					setIsLoadingSuggestion(false);
+				}
+			});
 
 		return () => {
 			cancelled = true;
@@ -111,6 +118,7 @@ export function useSetMonthlyBudget({
 	return {
 		budgetDisplay,
 		suggestedDisplay,
+		isLoadingSuggestion,
 		isSubmitting,
 		errorMessage,
 		canSubmit,

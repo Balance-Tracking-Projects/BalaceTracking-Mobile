@@ -66,7 +66,7 @@ export function CategoryRankSection({
 							accessibilityLabel="Gerenciar categorias"
 							accessibilityRole="button"
 							alignItems="center"
-							backgroundColor="primary"
+							backgroundColor="surfaceMuted"
 							borderRadius="s50"
 							height={ACTION_SIZE}
 							justifyContent="center"
@@ -74,7 +74,7 @@ export function CategoryRankSection({
 							width={ACTION_SIZE}
 						>
 							<Icon
-								color="white"
+								color="textSecondary"
 								icon="Plus"
 								size={ACTION_ICON_SIZE}
 								strokeWidth={ICON_STROKE_WIDTH}

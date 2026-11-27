@@ -6,8 +6,14 @@ import { Platform } from "react-native";
 const DEVICE_ID_KEY = "@device_id";
 const SIMULATOR_DEVICE_ID = "simulator-device-id";
 const UNKNOWN_DEVICE_ID = "unknown-device-id";
+/** Temporário para testes — remover antes de release. */
+const FORCE_DEVICE_ID = "device_teste";
 
 export async function getDeviceId(): Promise<string> {
+	if (FORCE_DEVICE_ID) {
+		return FORCE_DEVICE_ID;
+	}
+
 	try {
 		const storedDeviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
 

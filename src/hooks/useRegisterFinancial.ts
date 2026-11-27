@@ -17,6 +17,7 @@ export function useRegisterFinancial({
 }: UseRegisterFinancialParams = {}) {
 	const [salaryDigits, setSalaryDigits] = useState("");
 	const [balanceDigits, setBalanceDigits] = useState("");
+	const [budgetDigits, setBudgetDigits] = useState("");
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [errorMessage, setErrorMessage] = useState("");
 
@@ -28,13 +29,20 @@ export function useRegisterFinancial({
 		() => (balanceDigits ? formatCurrencyFromDigits(balanceDigits) : ""),
 		[balanceDigits],
 	);
+	const budgetDisplay = useMemo(
+		() => (budgetDigits ? formatCurrencyFromDigits(budgetDigits) : ""),
+		[budgetDigits],
+	);
 
 	const salary = currencyDigitsToNumber(salaryDigits);
 	const balance = currencyDigitsToNumber(balanceDigits);
+	const defaultMonthlyBudget = currencyDigitsToNumber(budgetDigits);
 	const canSubmit =
 		salaryDigits.length > 0 &&
 		balanceDigits.length > 0 &&
+		budgetDigits.length > 0 &&
 		salary > 0 &&
+		defaultMonthlyBudget > 0 &&
 		!isSubmitting;
 
 	const setSalary = useCallback((value: string) => {
@@ -47,6 +55,11 @@ export function useRegisterFinancial({
 		setBalanceDigits(extractCurrencyDigits(value));
 	}, []);
 
+	const setBudget = useCallback((value: string) => {
+		setErrorMessage("");
+		setBudgetDigits(extractCurrencyDigits(value));
+	}, []);
+
 	const submit = useCallback(async () => {
 		if (!canSubmit) {
 			return;
@@ -56,7 +69,11 @@ export function useRegisterFinancial({
 		setIsSubmitting(true);
 
 		try {
-			await userService.saveFinancial({ salary, balance });
+			await userService.createFinancial({
+				salary,
+				balance,
+				defaultMonthlyBudget,
+			});
 			userStore.getState().setFinancial(salary, balance);
 			onSuccess?.();
 		} catch (error) {
@@ -68,16 +85,18 @@ export function useRegisterFinancial({
 		} finally {
 			setIsSubmitting(false);
 		}
-	}, [balance, canSubmit, onSuccess, salary]);
+	}, [balance, canSubmit, defaultMonthlyBudget, onSuccess, salary]);
 
 	return {
 		salaryDisplay,
 		balanceDisplay,
+		budgetDisplay,
 		isSubmitting,
 		errorMessage,
 		canSubmit,
 		setSalary,
 		setBalance,
+		setBudget,
 		submit,
 	};
 }

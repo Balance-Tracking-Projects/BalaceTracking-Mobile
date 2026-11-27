@@ -8,10 +8,15 @@ import type {
 import { chatService } from "@services/chat.service";
 import { recurringService } from "@services/recurring.service";
 import { toYearMonth } from "@utils/parseApiDateTime";
+import {
+	isRecurringDueOnDate,
+	isRecurringScheduledInMonth,
+} from "@utils/recurringSchedule";
 
 export type ContaListItem = RecurringTransaction & {
 	paidThisMonth: boolean;
 	isDueToday: boolean;
+	isActiveThisMonth: boolean;
 };
 
 function formatCurrency(value?: number): string {
@@ -28,13 +33,30 @@ function formatCurrency(value?: number): string {
 function mapContas(
 	recurring: RecurringTransaction[],
 	paidIds: Set<string>,
-	todayDay: number,
+	today: Date,
 ): ContaListItem[] {
-	return recurring.map((item) => ({
-		...item,
-		paidThisMonth: paidIds.has(item.id),
-		isDueToday: item.dueDay === todayDay && !paidIds.has(item.id),
-	}));
+	const yearMonth = toYearMonth(today);
+	const todayDay = today.getDate();
+
+	return recurring.map((item) => {
+		const paidThisMonth =
+			item.status === "COMPLETED" || paidIds.has(item.id);
+		const isActiveThisMonth = isRecurringScheduledInMonth(item, yearMonth);
+		const isDueToday =
+			item.dueDay === todayDay &&
+			item.status !== "COMPLETED" &&
+			isActiveThisMonth;
+
+		return {
+			...item,
+			paidThisMonth,
+			isActiveThisMonth,
+			isDueToday:
+				isDueToday ||
+				(item.status !== "COMPLETED" &&
+					isRecurringDueOnDate(item, today, paidThisMonth)),
+		};
+	});
 }
 
 export function useContas() {
@@ -48,7 +70,6 @@ export function useContas() {
 		setErrorMessage(null);
 
 		const now = new Date();
-		const todayDay = now.getDate();
 
 		try {
 			const [recurring, monthly] = await Promise.all([
@@ -62,7 +83,7 @@ export function useContas() {
 					.filter((id): id is string => Boolean(id)),
 			);
 
-			setItems(mapContas(recurring, paidIds, todayDay));
+			setItems(mapContas(recurring, paidIds, now));
 		} catch (error) {
 			setErrorMessage(
 				error instanceof Error
@@ -79,19 +100,29 @@ export function useContas() {
 		void load();
 	}, [load]);
 
-	const dueToday = useMemo(
-		() => items.filter((item) => item.isDueToday),
+	const dueToday = useMemo(() => {
+		const todayDay = new Date().getDate();
+		return items.filter(
+			(item) =>
+				item.dueDay === todayDay &&
+				item.status !== "COMPLETED" &&
+				item.isActiveThisMonth,
+		);
+	}, [items]);
+
+	const activeItems = useMemo(
+		() => items.filter((item) => item.isActiveThisMonth),
 		[items],
 	);
 
 	const fixedItems = useMemo(
-		() => items.filter((item) => item.amountType === "FIXED"),
-		[items],
+		() => activeItems.filter((item) => item.amountType === "FIXED"),
+		[activeItems],
 	);
 
 	const variableItems = useMemo(
-		() => items.filter((item) => item.amountType === "VARIABLE"),
-		[items],
+		() => activeItems.filter((item) => item.amountType === "VARIABLE"),
+		[activeItems],
 	);
 
 	const getById = useCallback(

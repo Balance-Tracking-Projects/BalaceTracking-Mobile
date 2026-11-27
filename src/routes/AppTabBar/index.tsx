@@ -8,8 +8,8 @@ import { theme } from "@theme/theme";
 
 import { tabBarItems } from "./mapTabBar";
 
-/** Margem lateral ~ Nubank (~8% de cada lado). */
-const TAB_BAR_WIDTH_RATIO = 0.84;
+/** Pill flutuante — 5 abas. */
+const TAB_BAR_WIDTH_RATIO = 0.88;
 const TAB_BAR_BOTTOM_GAP = theme.spacing.s12;
 /** Mesmas dimensões do `ChatComposer` (pill do input). */
 const BAR_ACTION_SIZE = theme.spacing.s40;

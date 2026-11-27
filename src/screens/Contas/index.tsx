@@ -1,8 +1,7 @@
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-	ActivityIndicator,
 	Alert,
 	Keyboard,
 	Modal,
@@ -26,15 +25,11 @@ import {
 	extractCurrencyDigits,
 	formatCurrencyFromDigits,
 } from "@utils/currencyInput";
-import { getCategoryColor } from "@utils/defaultTags";
-
 const CONTENT_TOP_RADIUS = "s32" as const;
 const CONTENT_TOP_RADIUS_PX = theme.borderRadii.s32;
 const TAB_BAR_CLEARANCE = theme.spacing.s100;
 const ICON_STROKE = 2;
 const AVATAR_SIZE = theme.spacing.s40;
-const DOT_SIZE = theme.spacing.s10;
-const STATUS_DOT = theme.spacing.s8;
 const HIDDEN_VALUE = "••••••";
 
 type ContaRowProps = {
@@ -52,7 +47,6 @@ function ContaTodayRow({
 	onRegister,
 	onPress,
 }: ContaRowProps) {
-	const color = getCategoryColor(item.tag);
 	const amountLabel =
 		item.amountType === "VARIABLE"
 			? "variável"
@@ -70,19 +64,17 @@ function ContaTodayRow({
 			onPress={() => onPress(item)}
 			paddingHorizontal="s14"
 			paddingVertical="s14"
-			style={{ borderColor: theme.colors.border, borderWidth: 1 }}
+			style={{ borderColor: theme.colors.error, borderWidth: 1 }}
 		>
 			<Box
 				alignItems="center"
+				backgroundColor="error"
 				borderRadius="s50"
 				height={AVATAR_SIZE}
 				justifyContent="center"
-				style={{ backgroundColor: color }}
 				width={AVATAR_SIZE}
 			>
-				<Text color="white" fontWeight="bold" preset="body_14/20">
-					{item.tag.charAt(0).toUpperCase() || "C"}
-				</Text>
+				<Icon color="white" icon="CircleAlert" size={20} strokeWidth={ICON_STROKE} />
 			</Box>
 
 			<Box flex={1} gap="s2">
@@ -90,7 +82,7 @@ function ContaTodayRow({
 					{item.title}
 				</Text>
 				<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
-					{item.tag} · {item.amountType === "FIXED" ? "Fixo" : "Variável"}
+					Vence hoje · {item.tag}
 				</Text>
 			</Box>
 
@@ -131,6 +123,51 @@ function ContaTodayRow({
 	);
 }
 
+function StatusIcon({ status }: { status?: ContaListItem["status"] }) {
+	if (status === "COMPLETED") {
+		return (
+			<Box
+				alignItems="center"
+				backgroundColor="success"
+				borderRadius="s50"
+				height={theme.spacing.s24}
+				justifyContent="center"
+				width={theme.spacing.s24}
+			>
+				<Icon color="white" icon="Check" size={12} strokeWidth={ICON_STROKE} />
+			</Box>
+		);
+	}
+
+	if (status === "OVERDUE") {
+		return (
+			<Box
+				alignItems="center"
+				backgroundColor="error"
+				borderRadius="s50"
+				height={theme.spacing.s24}
+				justifyContent="center"
+				width={theme.spacing.s24}
+			>
+				<Icon color="white" icon="CircleAlert" size={12} strokeWidth={ICON_STROKE} />
+			</Box>
+		);
+	}
+
+	return (
+		<Box
+			alignItems="center"
+			backgroundColor="surfaceMuted"
+			borderRadius="s50"
+			height={theme.spacing.s24}
+			justifyContent="center"
+			width={theme.spacing.s24}
+		>
+			<Icon color="textSecondary" icon="Clock" size={12} strokeWidth={ICON_STROKE} />
+		</Box>
+	);
+}
+
 type AllContasRowProps = {
 	item: ContaListItem;
 	formatCurrency: (value?: number) => string;
@@ -146,7 +183,6 @@ function AllContasRow({
 	showDivider,
 	onPress,
 }: AllContasRowProps) {
-	const color = getCategoryColor(item.tag);
 	const amountLabel =
 		item.amountType === "VARIABLE"
 			? "variável"
@@ -160,63 +196,33 @@ function AllContasRow({
 				activeOpacity={0.7}
 				alignItems="center"
 				flexDirection="row"
-				gap="s10"
 				onPress={() => onPress(item)}
-				paddingHorizontal="s16"
+				paddingHorizontal="s12"
 				paddingVertical="s14"
 			>
-				<Box
-					borderRadius="s50"
-					height={DOT_SIZE}
-					style={{ backgroundColor: color }}
-					width={DOT_SIZE}
-				/>
-
-				<Text
-					color="textPrimary"
-					fontWeight="semibold"
-					preset="body_14/20"
-					style={{ flexShrink: 1 }}
-				>
-					{item.title}
-				</Text>
-
-				<Box flex={1} />
-
-				<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
-					dia {item.dueDay}
-				</Text>
-
-				{item.paidThisMonth ? (
-					<Box
-						alignItems="center"
-						backgroundColor="success"
-						borderRadius="s50"
-						height={theme.spacing.s16}
-						justifyContent="center"
-						width={theme.spacing.s16}
+				<Box flex={1.4} paddingRight="s6">
+					<Text
+						color="textPrimary"
+						fontWeight="semibold"
+						numberOfLines={1}
+						preset="body_12/14"
 					>
-						<Icon color="white" icon="Check" size={10} strokeWidth={ICON_STROKE} />
-					</Box>
-				) : (
-					<Box
-						backgroundColor="error"
-						borderRadius="s50"
-						height={STATUS_DOT}
-						width={STATUS_DOT}
-					/>
-				)}
-
-				<Text color="textPrimary" fontWeight="semibold" preset="body_14/20">
-					{valueLabel}
-				</Text>
-
-				<Icon
-					color="neutral__06"
-					icon="ChevronRight"
-					size={16}
-					strokeWidth={ICON_STROKE}
-				/>
+						{item.title}
+					</Text>
+				</Box>
+				<Box alignItems="center" flex={0.7}>
+					<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+						{item.dueDay}
+					</Text>
+				</Box>
+				<Box alignItems="center" flex={0.7}>
+					<StatusIcon status={item.status} />
+				</Box>
+				<Box alignItems="flex-end" flex={1.2}>
+					<Text color="textPrimary" fontWeight="semibold" preset="body_12/14">
+						{valueLabel}
+					</Text>
+				</Box>
 			</TouchableOpacityBox>
 			{showDivider ? (
 				<Box
@@ -374,16 +380,11 @@ export function Contas() {
 	);
 	const [registerDigits, setRegisterDigits] = useState("");
 
-	const dueLabel = useMemo(() => {
-		const count = dueToday.length;
-		if (count === 0) {
-			return "Nenhuma conta vence hoje";
-		}
-		if (count === 1) {
-			return "1 conta vence hoje";
-		}
-		return `${count} contas vencem hoje`;
-	}, [dueToday.length]);
+	useFocusEffect(
+		useCallback(() => {
+			void reload();
+		}, [reload]),
+	);
 
 	const openCreate = () => {
 		navigation.navigate("createConta");
@@ -421,11 +422,6 @@ export function Contas() {
 			/* erro no hook */
 		}
 	};
-
-	const isEmpty =
-		dueToday.length === 0 &&
-		fixedItems.length === 0 &&
-		variableItems.length === 0;
 
 	const hasAllContas = fixedItems.length > 0 || variableItems.length > 0;
 
@@ -493,18 +489,23 @@ export function Contas() {
 					}
 					showsVerticalScrollIndicator={false}
 				>
-					{isLoading && isEmpty ? (
-						<Box alignItems="center" paddingVertical="s40">
-							<ActivityIndicator color={theme.colors.primary} />
+					{isLoading ? (
+						<Box gap="s16" paddingVertical="s8">
+							{[0, 1, 2].map((index) => (
+								<Box
+									backgroundColor="surface"
+									borderRadius="s20"
+									height={theme.spacing.s72}
+									key={`contas-skeleton-${index}`}
+									opacity={0.7}
+								/>
+							))}
 						</Box>
 					) : (
 						<>
 							<Box gap="s12">
 								<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
 									Para hoje
-								</Text>
-								<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
-									{dueLabel}
 								</Text>
 
 								{dueToday.some((item) => item.amountType === "FIXED") ? (
@@ -594,9 +595,61 @@ export function Contas() {
 											borderWidth: 1,
 										}}
 									>
+										<Box
+											alignItems="center"
+											flexDirection="row"
+											paddingHorizontal="s12"
+											paddingVertical="s10"
+											style={{
+												borderBottomColor: theme.colors.border,
+												borderBottomWidth: 1,
+											}}
+										>
+											<Box flex={1.4} paddingRight="s6">
+												<Text
+													color="textSecondary"
+													fontWeight="semibold"
+													preset="body_12/14"
+												>
+													Título
+												</Text>
+											</Box>
+											<Box alignItems="center" flex={0.7}>
+												<Text
+													color="textSecondary"
+													fontWeight="semibold"
+													preset="body_12/14"
+												>
+													Dia
+												</Text>
+											</Box>
+											<Box alignItems="center" flex={0.7}>
+												<Text
+													color="textSecondary"
+													fontWeight="semibold"
+													preset="body_12/14"
+												>
+													Status
+												</Text>
+											</Box>
+											<Box alignItems="flex-end" flex={1.2}>
+												<Text
+													color="textSecondary"
+													fontWeight="semibold"
+													preset="body_12/14"
+												>
+													Valor
+												</Text>
+											</Box>
+										</Box>
+
 										{fixedItems.length > 0 ? (
 											<>
-												<Box paddingBottom="s4" paddingHorizontal="s16" paddingTop="s14">
+												<Box
+													paddingBottom="s4"
+													paddingHorizontal="s16"
+													paddingTop="s12"
+												>
 													<Text
 														color="textSecondary"
 														fontWeight="semibold"
@@ -626,7 +679,7 @@ export function Contas() {
 												<Box
 													paddingBottom="s4"
 													paddingHorizontal="s16"
-													paddingTop={fixedItems.length > 0 ? "s12" : "s14"}
+													paddingTop={fixedItems.length > 0 ? "s12" : "s12"}
 												>
 													<Text
 														color="textSecondary"

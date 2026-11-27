@@ -11,7 +11,13 @@ import type { TAppStackNavigationProp } from "@routes/types";
 export function EnableBiometric() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
 	const { isSubmitting, errorMessage, enable, skip } = useEnableBiometric({
-		onComplete: (nextRoute) => navigation.replace(nextRoute),
+		onComplete: (nextRoute) => {
+			if (nextRoute === "appTabNavigator") {
+				navigation.replace("appTabNavigator", { screen: "home" });
+				return;
+			}
+			navigation.replace(nextRoute);
+		},
 	});
 
 	return (

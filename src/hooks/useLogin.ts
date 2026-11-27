@@ -12,7 +12,7 @@ import { biometricStorage } from "@utils/biometricStorage";
 import { lastLoginEmailStorage } from "@utils/lastLoginEmailStorage";
 import { isValidEmail } from "@utils/isValidEmail";
 import { shouldClearBiometricOnLoginError } from "@utils/loginErrorPolicy";
-import { resolvePostAuthRoute } from "@utils/postAuthNavigation";
+import { resolvePostAuthRouteAsync } from "@utils/postAuthNavigation";
 
 const BIOMETRIC_DELAY_MS = 500;
 
@@ -112,7 +112,7 @@ export function useLogin() {
 						.setPending(loginEmail.trim(), loginPassword);
 				}
 
-				const nextRoute = resolvePostAuthRoute({
+				const nextRoute = await resolvePostAuthRouteAsync({
 					askBiometric: shouldAskBiometric,
 					hasSalary: result.customer.hasSalary,
 				});
