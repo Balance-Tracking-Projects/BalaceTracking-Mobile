@@ -87,17 +87,21 @@ export function useCosts() {
 			targetMode: CostPeriodMode,
 			targetMonth: number,
 			targetYear: number,
+			options?: { background?: boolean },
 		) => {
 		const requestId = loadRequestIdRef.current + 1;
 		loadRequestIdRef.current = requestId;
+		const background = options?.background === true;
 
-		setIsLoading(true);
-		setItems([]);
-		setMonthlyTotalExpense(undefined);
-		setMonthlyTotalPlannedExpense(undefined);
-		setRankCategories(null);
-		setAnnualMetrics(null);
-		setPeriodBudget(undefined);
+		if (!background) {
+			setIsLoading(true);
+			setItems([]);
+			setMonthlyTotalExpense(undefined);
+			setMonthlyTotalPlannedExpense(undefined);
+			setRankCategories(null);
+			setAnnualMetrics(null);
+			setPeriodBudget(undefined);
+		}
 		setErrorMessage(null);
 
 		try {
@@ -174,20 +178,27 @@ export function useCosts() {
 					? error.message
 					: "Não foi possível carregar os gastos.";
 			setErrorMessage(message);
-			setItems([]);
-			setMonthlyTotalExpense(undefined);
-			setMonthlyTotalPlannedExpense(undefined);
-			setAnnualMetrics(null);
+			if (!background) {
+				setItems([]);
+				setMonthlyTotalExpense(undefined);
+				setMonthlyTotalPlannedExpense(undefined);
+				setAnnualMetrics(null);
+			}
 			setIsLoading(false);
 		}
 	},
 		[],
 	);
 
-	/** Recarrega o período selecionado (pull-to-refresh / focus / highlight). */
-	const reload = useCallback(async () => {
-		await loadCosts(mode, month, year);
-	}, [loadCosts, mode, month, year]);
+	/** Recarrega o período (aba/highlight/pull) sem desmontar a UI. */
+	const reload = useCallback(
+		async (options?: { background?: boolean }) => {
+			await loadCosts(mode, month, year, {
+				background: options?.background ?? true,
+			});
+		},
+		[loadCosts, mode, month, year],
+	);
 
 	const reloadBudget = useCallback(async () => {
 		if (mode !== "month") {

@@ -158,6 +158,20 @@ export function RecentEntriesSection({
 		[filteredEntries, sortBy],
 	);
 
+	useEffect(() => {
+		const nextKeys = new Set(
+			sortedEntries.map((entry, index) =>
+				entry.id ??
+				`${entry.recurringTransactionId ?? entry.title}-${entry.spentDate ?? index}`,
+			),
+		);
+		for (const key of Object.keys(rowOffsetsRef.current)) {
+			if (!nextKeys.has(key)) {
+				delete rowOffsetsRef.current[key];
+			}
+		}
+	}, [sortedEntries]);
+
 	const sortLabel =
 		SORT_OPTIONS.find((option) => option.value === sortBy)?.label ?? "Recente";
 

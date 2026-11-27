@@ -30,12 +30,15 @@ function useCategoryColorScope(extraNames: string[]): string[] {
 	const apiTags = tagStore((state) => state.tags);
 	const removedDefaultTags = tagStore((state) => state.removedDefaultTags);
 
-	return [
-		...DEFAULT_TAGS.map((tag) => tag.name),
-		...splitCustomTags(apiTags),
-		...extraNames,
-		...removedDefaultTags,
-	];
+	return useMemo(
+		() => [
+			...DEFAULT_TAGS.map((tag) => tag.name),
+			...splitCustomTags(apiTags),
+			...extraNames,
+			...removedDefaultTags,
+		],
+		[apiTags, extraNames, removedDefaultTags],
+	);
 }
 
 function formatPercentage(value: number, total: number): string {
@@ -59,17 +62,24 @@ export function CategoryPieSection({
 }: CategoryPieSectionProps) {
 	const [showPercentages, setShowPercentages] = useState(false);
 	const [isHidden, setIsHidden] = useState(false);
-	const categoryNames = categories.map((category) => category.name);
+	const categoryNames = useMemo(
+		() => categories.map((category) => category.name),
+		[categories],
+	);
 	const colorScope = useCategoryColorScope(categoryNames);
 	const totalAmount = useMemo(
 		() => categories.reduce((sum, category) => sum + category.total, 0),
 		[categories],
 	);
-	const pieData = categories.map((category) => ({
-		value: category.total,
-		color: getCategoryColor(category.name, colorScope),
-		text: category.name,
-	}));
+	const pieData = useMemo(
+		() =>
+			categories.map((category) => ({
+				value: category.total,
+				color: getCategoryColor(category.name, colorScope),
+				text: category.name,
+			})),
+		[categories, colorScope],
+	);
 
 	return (
 		<Box
@@ -173,7 +183,7 @@ export function CategoryPieSection({
 						data={pieData}
 						donut
 						innerRadius={CHART_INNER_RADIUS}
-						isAnimated
+						isAnimated={false}
 						radius={CHART_RADIUS}
 						strokeColor={theme.colors.surface}
 						strokeWidth={2}

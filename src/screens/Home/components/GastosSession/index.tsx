@@ -58,13 +58,12 @@ export function GastosSession() {
 		formatCurrency,
 	} = useCosts();
 	const navigation = useNavigation<TAppTabCompositeNavigationProp>();
-	const activePage = tabPageStore((state) => state.activePage);
 	const shouldReloadBudgetOnFocusRef = useRef(false);
 	const scrollRef = useRef<ScrollView>(null);
 	const reloadRef = useRef(reload);
 	const reloadBudgetRef = useRef(reloadBudget);
 	/** Evita refetch no mount (useCosts já carrega); só ao entrar na aba Gastos. */
-	const previousPageRef = useRef(activePage);
+	const previousPageRef = useRef(tabPageStore.getState().activePage);
 	const highlightRequestId = entryHighlightStore((state) => state.requestId);
 	const [selectedDay, setSelectedDay] = useState<number | null>(null);
 	const [hideValues, setHideValues] = useState(false);
@@ -82,7 +81,7 @@ export function GastosSession() {
 		}
 		setMode("month");
 		setSelectedDay(null);
-		void reloadRef.current();
+		void reloadRef.current({ background: true });
 		// Só reage ao pedido de highlight — `reload`/`setMode` mudam a cada render.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [highlightRequestId]);
@@ -94,23 +93,37 @@ export function GastosSession() {
 		});
 	}, []);
 
+	const handleEntriesUpdated = useCallback(() => {
+		void reloadRef.current({ background: true });
+	}, []);
+
+	const categoryNames = useMemo(
+		() => categories.map((category) => category.name),
+		[categories],
+	);
+
 	useEffect(() => {
-		const enteredGastos =
-			activePage === "gastos" && previousPageRef.current !== "gastos";
-		previousPageRef.current = activePage;
+		// Subscribe sem re-render a cada troca de aba (só age ao entrar em Gastos).
+		const unsubscribe = tabPageStore.subscribe((state, previous) => {
+			const enteredGastos =
+				state.activePage === "gastos" && previous.activePage !== "gastos";
+			previousPageRef.current = state.activePage;
 
-		if (!enteredGastos) {
-			return;
-		}
+			if (!enteredGastos) {
+				return;
+			}
 
-		setSelectedDay(null);
-		void reloadRef.current();
+			setSelectedDay(null);
+			void reloadRef.current({ background: true });
 
-		if (shouldReloadBudgetOnFocusRef.current) {
-			shouldReloadBudgetOnFocusRef.current = false;
-			void reloadBudgetRef.current();
-		}
-	}, [activePage]);
+			if (shouldReloadBudgetOnFocusRef.current) {
+				shouldReloadBudgetOnFocusRef.current = false;
+				void reloadBudgetRef.current();
+			}
+		});
+
+		return unsubscribe;
+	}, []);
 
 	useFocusEffect(
 		useCallback(() => {
@@ -122,7 +135,7 @@ export function GastosSession() {
 				return;
 			}
 			shouldReloadBudgetOnFocusRef.current = false;
-			void reloadRef.current();
+			void reloadRef.current({ background: true });
 			void reloadBudgetRef.current();
 		}, []),
 	);
@@ -477,13 +490,11 @@ export function GastosSession() {
 								/>
 							) : (
 								<RecentEntriesSection
-									categories={categories.map((category) => category.name)}
+									categories={categoryNames}
 									entries={visibleItems}
 									formatCurrency={formatCurrency}
 									month={month}
-									onEntriesUpdated={() => {
-										void reload();
-									}}
+									onEntriesUpdated={handleEntriesUpdated}
 									onRequestScrollToY={scrollToEntryY}
 									year={year}
 								/>
