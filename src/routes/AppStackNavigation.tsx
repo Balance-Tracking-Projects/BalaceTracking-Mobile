@@ -4,6 +4,7 @@ import { ContaForm } from "@screens/ContaForm";
 import { ConfirmTransaction } from "@screens/ConfirmTransaction";
 import { CreateCategory } from "@screens/CreateCategory";
 import { DefaultMonthlyBudget } from "@screens/DefaultMonthlyBudget";
+import { DeveloperOptions } from "@screens/DeveloperOptions";
 import { EnableBiometric } from "@screens/EnableBiometric";
 import { EntrySummary } from "@screens/EntrySummary";
 import { Finances } from "@screens/Finances";
@@ -64,6 +65,11 @@ export function AppStackNavigation() {
 			<Screen
 				name="defaultMonthlyBudget"
 				component={DefaultMonthlyBudget}
+				options={{ gestureEnabled: true }}
+			/>
+			<Screen
+				name="developerOptions"
+				component={DeveloperOptions}
 				options={{ gestureEnabled: true }}
 			/>
 			<Screen

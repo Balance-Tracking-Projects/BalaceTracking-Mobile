@@ -31,4 +31,5 @@ export type AppStackParamList = {
 		budget?: number;
 	};
 	defaultMonthlyBudget: undefined;
+	developerOptions: undefined;
 };

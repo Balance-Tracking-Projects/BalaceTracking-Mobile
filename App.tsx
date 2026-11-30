@@ -16,6 +16,7 @@ import {
 	initializeFirebase,
 	initializePerformance,
 } from "@sdks/sdkHub";
+import { applyStoredApiBaseUrl } from "@utils/apiBaseUrl";
 import { getDeviceId } from "@utils/deviceId";
 import { ensureFreshInstallAuthCleanup } from "@utils/freshInstallAuthCleanup";
 import { theme } from "@theme/theme";
@@ -44,6 +45,7 @@ export default function App() {
 
 			try {
 				await ensureFreshInstallAuthCleanup();
+				await applyStoredApiBaseUrl();
 				await getDeviceId();
 			} finally {
 				setAppIsReady(true);

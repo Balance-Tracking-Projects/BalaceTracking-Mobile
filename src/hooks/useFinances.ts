@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "react-native";
 
+import type {
+	CreateGoalInput,
+	CustomerGoal,
+	FinancialProjectionMonth,
+	FinancialSummary,
+	UpdateGoalInput,
+} from "@domain/finances";
+import { goalsService } from "@services/goals.service";
 import { userService } from "@services/user.service";
 import { userStore } from "@store/userStore";
 import {
@@ -20,11 +28,33 @@ function formatCurrency(value?: number): string {
 	}).format(value);
 }
 
-export function useFinances() {
-	const salary = userStore((state) => state.salary);
-	const balance = userStore((state) => state.balance);
+function formatCompactCurrency(value: number): string {
+	const abs = Math.abs(value);
+	if (abs >= 1000) {
+		const compact = abs / 1000;
+		const label =
+			compact % 1 === 0 ? `${compact.toFixed(0)}k` : `${compact.toFixed(1)}k`;
+		return value < 0 ? `-R$ ${label}` : `R$ ${label}`;
+	}
+	return formatCurrency(value);
+}
 
+const EMPTY_SUMMARY: FinancialSummary = {
+	balance: 0,
+	salary: 0,
+	monthlyFixedIncome: 0,
+	totalMonthlyIncome: 0,
+	monthlyFixedExpenses: 0,
+	monthlySurplus: 0,
+	variableExpensesCount: 0,
+};
+
+export function useFinances() {
+	const [summary, setSummary] = useState<FinancialSummary>(EMPTY_SUMMARY);
+	const [goals, setGoals] = useState<CustomerGoal[]>([]);
+	const [projection, setProjection] = useState<FinancialProjectionMonth[]>([]);
 	const [isLoading, setIsLoading] = useState(true);
+	const [isRefreshing, setIsRefreshing] = useState(false);
 	const [isSaving, setIsSaving] = useState(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [editingField, setEditingField] = useState<"balance" | "salary" | null>(
@@ -32,17 +62,28 @@ export function useFinances() {
 	);
 	const [draftDigits, setDraftDigits] = useState("");
 
-	const load = useCallback(async () => {
-		setIsLoading(true);
+	const load = useCallback(async (options?: { background?: boolean }) => {
+		const background = options?.background === true;
+		if (background) {
+			setIsRefreshing(true);
+		} else {
+			setIsLoading(true);
+		}
 		setErrorMessage(null);
 
 		try {
-			const financial = await userService.getFinancial();
-			if (financial) {
-				userStore
-					.getState()
-					.setFinancial(financial.salary ?? 0, financial.balance ?? 0);
-			}
+			const [nextSummary, nextGoals, nextProjection] = await Promise.all([
+				userService.getFinancialSummary(),
+				goalsService.listGoals(),
+				userService.getFinancialProjection(12),
+			]);
+
+			setSummary(nextSummary);
+			setGoals(nextGoals);
+			setProjection(nextProjection);
+			userStore
+				.getState()
+				.setFinancial(nextSummary.salary, nextSummary.balance);
 		} catch (error) {
 			setErrorMessage(
 				error instanceof Error
@@ -51,6 +92,7 @@ export function useFinances() {
 			);
 		} finally {
 			setIsLoading(false);
+			setIsRefreshing(false);
 		}
 	}, []);
 
@@ -58,8 +100,23 @@ export function useFinances() {
 		void load();
 	}, [load]);
 
-	const balanceLabel = useMemo(() => formatCurrency(balance), [balance]);
-	const salaryLabel = useMemo(() => formatCurrency(salary), [salary]);
+	const balanceLabel = useMemo(
+		() => formatCurrency(summary.balance),
+		[summary.balance],
+	);
+	const salaryLabel = useMemo(
+		() => formatCurrency(summary.salary),
+		[summary.salary],
+	);
+	const fixedExpensesLabel = useMemo(
+		() => formatCurrency(summary.monthlyFixedExpenses),
+		[summary.monthlyFixedExpenses],
+	);
+	const surplusLabel = useMemo(() => {
+		const value = summary.monthlySurplus;
+		const formatted = formatCurrency(Math.abs(value));
+		return value >= 0 ? `+${formatted}` : `-${formatted}`;
+	}, [summary.monthlySurplus]);
 	const draftDisplay = useMemo(
 		() => (draftDigits ? formatCurrencyFromDigits(draftDigits) : ""),
 		[draftDigits],
@@ -67,14 +124,12 @@ export function useFinances() {
 
 	const openEdit = useCallback(
 		(field: "balance" | "salary") => {
-			const current = field === "balance" ? balance : salary;
+			const current = field === "balance" ? summary.balance : summary.salary;
 			setEditingField(field);
-			setDraftDigits(
-				current !== undefined ? String(Math.round(current * 100)) : "",
-			);
+			setDraftDigits(String(Math.round(current * 100)));
 			setErrorMessage(null);
 		},
-		[balance, salary],
+		[summary.balance, summary.salary],
 	);
 
 	const closeEdit = useCallback(() => {
@@ -100,21 +155,18 @@ export function useFinances() {
 			return;
 		}
 
-		const nextSalary = editingField === "salary" ? nextValue : (salary ?? 0);
-		const nextBalance = editingField === "balance" ? nextValue : (balance ?? 0);
-
 		setIsSaving(true);
 		setErrorMessage(null);
 
 		try {
 			await userService.updateFinancial(
 				editingField === "salary"
-					? { salary: nextSalary }
-					: { balance: nextBalance },
+					? { salary: nextValue }
+					: { balance: nextValue },
 			);
-			userStore.getState().setFinancial(nextSalary, nextBalance);
 			setEditingField(null);
 			setDraftDigits("");
+			await load({ background: true });
 		} catch (error) {
 			setErrorMessage(
 				error instanceof Error
@@ -124,20 +176,96 @@ export function useFinances() {
 		} finally {
 			setIsSaving(false);
 		}
-	}, [balance, draftDigits, editingField, isSaving, salary]);
+	}, [draftDigits, editingField, isSaving, load]);
+
+	const createGoal = useCallback(
+		async (input: CreateGoalInput) => {
+			setIsSaving(true);
+			setErrorMessage(null);
+			try {
+				await goalsService.createGoal(input);
+				await load({ background: true });
+			} catch (error) {
+				const message =
+					error instanceof Error
+						? error.message
+						: "Não foi possível criar a meta.";
+				setErrorMessage(message);
+				throw error;
+			} finally {
+				setIsSaving(false);
+			}
+		},
+		[load],
+	);
+
+	const updateGoal = useCallback(
+		async (id: string, input: UpdateGoalInput) => {
+			setIsSaving(true);
+			setErrorMessage(null);
+			try {
+				await goalsService.updateGoal(id, input);
+				await load({ background: true });
+			} catch (error) {
+				const message =
+					error instanceof Error
+						? error.message
+						: "Não foi possível atualizar a meta.";
+				setErrorMessage(message);
+				throw error;
+			} finally {
+				setIsSaving(false);
+			}
+		},
+		[load],
+	);
+
+	const deleteGoal = useCallback(
+		async (id: string) => {
+			setIsSaving(true);
+			setErrorMessage(null);
+			try {
+				await goalsService.deleteGoal(id);
+				await load({ background: true });
+			} catch (error) {
+				const message =
+					error instanceof Error
+						? error.message
+						: "Não foi possível remover a meta.";
+				setErrorMessage(message);
+				throw error;
+			} finally {
+				setIsSaving(false);
+			}
+		},
+		[load],
+	);
 
 	return {
+		summary,
+		goals,
+		projection,
 		isLoading,
+		isRefreshing,
 		isSaving,
 		errorMessage,
 		balanceLabel,
 		salaryLabel,
+		fixedExpensesLabel,
+		surplusLabel,
+		surplusPositive: summary.monthlySurplus >= 0,
+		variableExpensesCount: summary.variableExpensesCount,
 		editingField,
 		draftDisplay,
 		openEdit,
 		closeEdit,
 		setDraft,
 		saveEdit,
+		createGoal,
+		updateGoal,
+		deleteGoal,
 		reload: load,
+		formatCurrency,
+		formatCompactCurrency,
 	};
 }

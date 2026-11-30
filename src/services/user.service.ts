@@ -29,10 +29,19 @@ import {
 	type SaveBudgetInput,
 	type UpdateFinancialData,
 } from "@domain/auth";
+import type {
+	FinancialProjectionMonth,
+	FinancialSummary,
+	ProjectionAmountType,
+	ProjectionGoalRef,
+	ProjectionRecurringItem,
+} from "@domain/finances";
 
 const AUTH_REGISTER_PATH = "/auth/register";
 const AUTH_LOGIN_PATH = "/auth/login";
 const CUSTOMER_FINANCIAL_PATH = "/customer/financial";
+const CUSTOMER_FINANCIAL_SUMMARY_PATH = "/customer/financial/summary";
+const CUSTOMER_FINANCIAL_PROJECTION_PATH = "/customer/financial/projection";
 const CUSTOMER_BUDGET_PATH = "/customer/budget";
 const DEFAULT_TOKEN_TYPE = "Bearer";
 
@@ -314,6 +323,147 @@ export async function getFinancial(): Promise<CustomerFinancial | null> {
 	}
 }
 
+function extractContent(payload: unknown): unknown {
+	if (!isRecord(payload)) {
+		return payload;
+	}
+	return payload.content !== undefined ? payload.content : payload;
+}
+
+function parseFinancialSummary(payload: unknown): FinancialSummary {
+	const content = extractContent(payload);
+	const record = isRecord(content) ? content : {};
+
+	return {
+		balance: asNumber(record.balance) ?? 0,
+		salary: asNumber(record.salary) ?? 0,
+		monthlyFixedIncome: asNumber(record.monthlyFixedIncome) ?? 0,
+		totalMonthlyIncome: asNumber(record.totalMonthlyIncome) ?? 0,
+		monthlyFixedExpenses: asNumber(record.monthlyFixedExpenses) ?? 0,
+		monthlySurplus: asNumber(record.monthlySurplus) ?? 0,
+		variableExpensesCount: asNumber(record.variableExpensesCount) ?? 0,
+	};
+}
+
+function asAmountType(value: unknown): ProjectionAmountType {
+	return value === "VARIABLE" ? "VARIABLE" : "FIXED";
+}
+
+function parseProjectionItem(value: unknown): ProjectionRecurringItem | undefined {
+	if (!isRecord(value)) {
+		return undefined;
+	}
+
+	const id = asString(value.id);
+	const title = asString(value.title);
+	const dueDay = asNumber(value.dueDay);
+	if (!id || !title || dueDay === undefined) {
+		return undefined;
+	}
+
+	const amountType = asAmountType(value.amountType);
+	return {
+		id,
+		title,
+		amountType,
+		amount: amountType === "FIXED" ? asNumber(value.amount) : undefined,
+		dueDay,
+		tag: asString(value.tag) ?? "Outros",
+	};
+}
+
+function parseProjectionGoal(value: unknown): ProjectionGoalRef | undefined {
+	if (!isRecord(value)) {
+		return undefined;
+	}
+
+	const id = asString(value.id);
+	const title = asString(value.title);
+	const targetAmount = asNumber(value.targetAmount);
+	const savedAmount = asNumber(value.savedAmount) ?? 0;
+	const targetDate = asString(value.targetDate);
+	if (!id || !title || targetAmount === undefined || !targetDate) {
+		return undefined;
+	}
+
+	return { id, title, targetAmount, savedAmount, targetDate };
+}
+
+function parseProjectionMonth(value: unknown): FinancialProjectionMonth | undefined {
+	if (!isRecord(value)) {
+		return undefined;
+	}
+
+	const year = asNumber(value.year);
+	const month = asNumber(value.month);
+	if (year === undefined || month === undefined) {
+		return undefined;
+	}
+
+	const incomes = Array.isArray(value.incomes)
+		? value.incomes
+				.map(parseProjectionItem)
+				.filter((item): item is ProjectionRecurringItem => Boolean(item))
+		: [];
+	const expenses = Array.isArray(value.expenses)
+		? value.expenses
+				.map(parseProjectionItem)
+				.filter((item): item is ProjectionRecurringItem => Boolean(item))
+		: [];
+	const goals = Array.isArray(value.goals)
+		? value.goals
+				.map(parseProjectionGoal)
+				.filter((item): item is ProjectionGoalRef => Boolean(item))
+		: [];
+
+	return {
+		year,
+		month,
+		currentMonth: value.currentMonth === true,
+		salary: asNumber(value.salary) ?? 0,
+		totalIncome: asNumber(value.totalIncome) ?? 0,
+		totalExpenses: asNumber(value.totalExpenses) ?? 0,
+		netAmount: asNumber(value.netAmount) ?? 0,
+		projectedBalance: asNumber(value.projectedBalance) ?? 0,
+		incomes,
+		expenses,
+		goals,
+	};
+}
+
+/** GET /customer/financial/summary */
+export async function getFinancialSummary(): Promise<FinancialSummary> {
+	try {
+		const response = await apiConfig.get<unknown>(CUSTOMER_FINANCIAL_SUMMARY_PATH);
+		return parseFinancialSummary(response.data);
+	} catch (error) {
+		recordServiceError("getFinancialSummary", error);
+		throw toServiceError(error);
+	}
+}
+
+/** GET /customer/financial/projection?months= */
+export async function getFinancialProjection(
+	months = 12,
+): Promise<FinancialProjectionMonth[]> {
+	const safeMonths = Math.min(60, Math.max(1, Math.floor(months)));
+
+	try {
+		const response = await apiConfig.get<unknown>(
+			CUSTOMER_FINANCIAL_PROJECTION_PATH,
+			{ params: { months: safeMonths } },
+		);
+		const content = extractContent(response.data);
+		const list = Array.isArray(content) ? content : [];
+		return list
+			.map(parseProjectionMonth)
+			.filter((item): item is FinancialProjectionMonth => Boolean(item));
+	} catch (error) {
+		recordServiceError("getFinancialProjection", error);
+		throw toServiceError(error);
+	}
+}
+
 function parseBudget(payload: unknown, month: number, year: number): CustomerBudget | null {
 	if (!isRecord(payload)) {
 		return null;
@@ -409,6 +559,8 @@ export const userService = {
 	updateFinancial,
 	saveFinancial,
 	getFinancial,
+	getFinancialSummary,
+	getFinancialProjection,
 	getBudget,
 	saveBudget,
 	deleteBudget,
