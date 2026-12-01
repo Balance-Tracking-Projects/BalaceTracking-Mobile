@@ -377,9 +377,9 @@ export function Finances({ embedded = false }: FinancesProps) {
 							<Box
 								style={{
 									bottom: theme.spacing.s12,
-									left: theme.spacing.s12,
 									opacity: 0.55,
 									position: "absolute",
+									right: theme.spacing.s12,
 								}}
 							>
 								<Icon
@@ -433,9 +433,9 @@ export function Finances({ embedded = false }: FinancesProps) {
 								<Box
 									style={{
 										bottom: theme.spacing.s12,
-										left: theme.spacing.s12,
 										opacity: 0.45,
 										position: "absolute",
+										right: theme.spacing.s12,
 									}}
 								>
 									<Icon
