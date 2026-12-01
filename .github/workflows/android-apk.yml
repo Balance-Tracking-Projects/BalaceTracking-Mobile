@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -26,14 +26,28 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Pasta /android não está no git (Expo prebuild). SDK necessário para o Gradle.
+      # Não instalar o pacote obsoleto "tools" (quebra o sdkmanager).
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools build-tools;36.0.0 platforms;android-36
+
+      - name: Accept Android SDK licenses
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf '%s\n' \
+            "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
+            "d56f5187479451beaccfef95ac8672d93413a2c7" \
+            "84831b9409646a918e30573bab4c9c91346d8abd" \
+            > "$ANDROID_HOME/licenses/android-sdk-license"
+          yes | sdkmanager --licenses >/dev/null || true
 
       - name: Install dependencies
         run: npm ci
 
       - name: Generate native Android project
+        env:
+          EXPO_NO_TELEMETRY: 1
         run: npx expo prebuild --platform android --no-install
 
       - name: Build APK
