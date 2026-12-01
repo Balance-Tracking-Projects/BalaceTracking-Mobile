@@ -18,6 +18,7 @@ export type CreateCostInput = {
 
 /** Schema alinhado ao POST /transactions (Postman Balancio). */
 export type CostRecord = {
+	id?: string;
 	name: string;
 	description?: string;
 	price: number;

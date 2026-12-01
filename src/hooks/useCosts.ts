@@ -68,6 +68,9 @@ export function useCosts() {
 	const [monthlyTotalExpense, setMonthlyTotalExpense] = useState<
 		number | undefined
 	>();
+	const [monthlyTotalIncome, setMonthlyTotalIncome] = useState<
+		number | undefined
+	>();
 	const [monthlyTotalPlannedExpense, setMonthlyTotalPlannedExpense] = useState<
 		number | undefined
 	>();
@@ -97,6 +100,7 @@ export function useCosts() {
 			setIsLoading(true);
 			setItems([]);
 			setMonthlyTotalExpense(undefined);
+			setMonthlyTotalIncome(undefined);
 			setMonthlyTotalPlannedExpense(undefined);
 			setRankCategories(null);
 			setAnnualMetrics(null);
@@ -156,6 +160,9 @@ export function useCosts() {
 			setItems(result.items);
 			setMonthlyTotalExpense(
 				targetMode === "month" ? result.totalExpense : undefined,
+			);
+			setMonthlyTotalIncome(
+				targetMode === "month" ? result.totalIncome : undefined,
 			);
 			setMonthlyTotalPlannedExpense(
 				targetMode === "month" ? result.totalPlannedExpense : undefined,
@@ -305,6 +312,19 @@ export function useCosts() {
 		return planned > 0 ? planned : undefined;
 	}, [items, mode, monthlyTotalPlannedExpense]);
 
+	const totalIncome = useMemo(() => {
+		if (mode !== "month") {
+			return undefined;
+		}
+		if (typeof monthlyTotalIncome === "number") {
+			return monthlyTotalIncome;
+		}
+		const income = items
+			.filter((item) => item.type === "INCOME" && item.status !== "PLANNED")
+			.reduce((sum, item) => sum + item.price, 0);
+		return income > 0 ? income : undefined;
+	}, [items, mode, monthlyTotalIncome]);
+
 	return {
 		mode,
 		setMode,
@@ -328,6 +348,11 @@ export function useCosts() {
 		totalPlannedExpenseLabel:
 			typeof totalPlannedExpense === "number" && totalPlannedExpense > 0
 				? formatCurrency(totalPlannedExpense)
+				: undefined,
+		totalIncome,
+		totalIncomeLabel:
+			typeof totalIncome === "number" && totalIncome > 0
+				? formatCurrency(totalIncome)
 				: undefined,
 		budgetLimit,
 		budgetLimitLabel: budgetLimit ? formatCurrency(budgetLimit) : undefined,

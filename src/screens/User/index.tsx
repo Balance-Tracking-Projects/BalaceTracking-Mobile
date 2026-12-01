@@ -180,10 +180,6 @@ export function User() {
 							<UserScreenSkeleton />
 						) : (
 							<>
-								<SettingsSection title="Sobre">
-									<SettingsRow label="Versão" value={version} />
-								</SettingsSection>
-
 								<SettingsSection title="Preferências">
 									<TouchableOpacityBox
 										accessibilityLabel="Gerenciar categorias"
@@ -244,39 +240,15 @@ export function User() {
 									</TouchableOpacityBox>
 								</SettingsSection>
 
+								<SettingsSection title="Sobre">
+									<SettingsRow label="Versão" value={version} />
+								</SettingsSection>
+
 								{tagsErrorMessage ? (
 									<Text color="error" fontWeight="medium" preset="body_12/14">
 										{tagsErrorMessage}
 									</Text>
 								) : null}
-
-								<SettingsSection title="Opções de desenvolvedor">
-									<TouchableOpacityBox
-										accessibilityLabel="Definir URL da API"
-										accessibilityRole="button"
-										activeOpacity={0.85}
-										alignItems="center"
-										flexDirection="row"
-										justifyContent="space-between"
-										onPress={() => navigation.navigate("developerOptions")}
-										paddingHorizontal="s16"
-										paddingVertical="s14"
-									>
-										<Text
-											color="textPrimary"
-											fontWeight="medium"
-											preset="body_14/20"
-										>
-											Definir URL da API
-										</Text>
-										<Icon
-											color="neutral__06"
-											icon="ChevronRight"
-											size={ROW_ICON_SIZE}
-											strokeWidth={ICON_STROKE_WIDTH}
-										/>
-									</TouchableOpacityBox>
-								</SettingsSection>
 
 								<Box
 									backgroundColor="surface"

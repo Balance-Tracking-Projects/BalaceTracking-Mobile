@@ -104,21 +104,42 @@ export function useContas() {
 		const todayDay = new Date().getDate();
 		return items.filter(
 			(item) =>
+				item.transactionType !== "INCOME" &&
 				item.dueDay === todayDay &&
 				item.status !== "COMPLETED" &&
 				item.isActiveThisMonth,
 		);
 	}, [items]);
 
-	/** "Todas as contas" lista tudo (inclui SELECTED_MONTHS fora do mês atual). */
-	const fixedItems = useMemo(
-		() => items.filter((item) => item.amountType === "FIXED"),
+	const expenseItems = useMemo(
+		() => items.filter((item) => item.transactionType !== "INCOME"),
 		[items],
 	);
 
-	const variableItems = useMemo(
-		() => items.filter((item) => item.amountType === "VARIABLE"),
+	const incomeItems = useMemo(
+		() => items.filter((item) => item.transactionType === "INCOME"),
 		[items],
+	);
+
+	/** "Todas as contas" lista saídas (inclui SELECTED_MONTHS fora do mês atual). */
+	const fixedItems = useMemo(
+		() => expenseItems.filter((item) => item.amountType === "FIXED"),
+		[expenseItems],
+	);
+
+	const variableItems = useMemo(
+		() => expenseItems.filter((item) => item.amountType === "VARIABLE"),
+		[expenseItems],
+	);
+
+	const incomeFixedItems = useMemo(
+		() => incomeItems.filter((item) => item.amountType === "FIXED"),
+		[incomeItems],
+	);
+
+	const incomeVariableItems = useMemo(
+		() => incomeItems.filter((item) => item.amountType === "VARIABLE"),
+		[incomeItems],
 	);
 
 	const getById = useCallback(
@@ -276,6 +297,8 @@ export function useContas() {
 		dueToday,
 		fixedItems,
 		variableItems,
+		incomeFixedItems,
+		incomeVariableItems,
 		isLoading,
 		isMutating,
 		errorMessage,

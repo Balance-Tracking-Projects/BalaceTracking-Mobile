@@ -11,10 +11,23 @@ import { Text } from "@components/Text";
 import { useConfirmTransaction } from "@hooks/useConfirmTransaction";
 import type { AppRouteProp, TAppStackNavigationProp } from "@routes/types";
 import { theme } from "@theme/theme";
-import { formatApiDate } from "@utils/parseApiDateTime";
 
 const HEADER_ACTION_SIZE = theme.spacing.s40;
 const ICON_STROKE_WIDTH = 2;
+const MONTH_LABELS = [
+	"Jan",
+	"Fev",
+	"Mar",
+	"Abr",
+	"Mai",
+	"Jun",
+	"Jul",
+	"Ago",
+	"Set",
+	"Out",
+	"Nov",
+	"Dez",
+] as const;
 
 export function ConfirmTransaction() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
@@ -23,9 +36,7 @@ export function ConfirmTransaction() {
 	const { entry, month, year } = route.params;
 
 	const {
-		isVariable,
 		amountDisplay,
-		fixedAmountLabel,
 		isSubmitting,
 		errorMessage,
 		canSubmit,
@@ -33,7 +44,9 @@ export function ConfirmTransaction() {
 		submit,
 		title,
 		category,
-		plannedDate,
+		selectedMonth,
+		selectedYear,
+		setSelectedPeriod,
 	} = useConfirmTransaction({
 		entry,
 		month,
@@ -137,7 +150,6 @@ export function ConfirmTransaction() {
 						</Text>
 						<Text color="textSecondary" fontWeight="regular" preset="body_14/20">
 							{category}
-							{plannedDate ? ` · ${formatApiDate(plannedDate)}` : ""}
 						</Text>
 						<Box
 							alignSelf="flex-start"
@@ -153,44 +165,102 @@ export function ConfirmTransaction() {
 						</Box>
 					</Box>
 
-					{isVariable ? (
-						<FormField
-							icon="CircleDollarSign"
-							keyboardType="number-pad"
-							label="Valor da transação"
-							onChangeText={setAmount}
-							placeholder="R$ 0,00"
-							value={amountDisplay}
-						/>
-					) : (
-						<Box gap="s8">
-							<Text
-								color="textSecondary"
-								fontWeight="semibold"
-								preset="body_12/14"
+					<FormField
+						icon="CircleDollarSign"
+						keyboardType="number-pad"
+						label="Valor"
+						onChangeText={setAmount}
+						placeholder="R$ 0,00"
+						value={amountDisplay}
+					/>
+
+					<Box gap="s12">
+						<Text
+							color="textSecondary"
+							fontWeight="semibold"
+							preset="body_12/14"
+						>
+							MÊS
+						</Text>
+						<Box
+							alignItems="center"
+							flexDirection="row"
+							justifyContent="center"
+							gap="s16"
+						>
+							<TouchableOpacityBox
+								accessibilityLabel="Ano anterior"
+								accessibilityRole="button"
+								alignItems="center"
+								backgroundColor="surfaceMuted"
+								borderRadius="s50"
+								height={theme.spacing.s40}
+								justifyContent="center"
+								onPress={() =>
+									setSelectedPeriod(selectedMonth, selectedYear - 1)
+								}
+								width={theme.spacing.s40}
 							>
-								VALOR
-							</Text>
-							<Box
-								backgroundColor="surface"
-								borderRadius="s16"
-								paddingHorizontal="s16"
-								paddingVertical="s16"
-								style={{
-									borderColor: theme.colors.border,
-									borderWidth: 1,
-								}}
-							>
-								<Text
+								<Icon
 									color="textPrimary"
-									fontWeight="bold"
-									preset="headline_20/25"
-								>
-									{fixedAmountLabel}
-								</Text>
-							</Box>
+									icon="ChevronLeft"
+									size={20}
+									strokeWidth={ICON_STROKE_WIDTH}
+								/>
+							</TouchableOpacityBox>
+							<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
+								{selectedYear}
+							</Text>
+							<TouchableOpacityBox
+								accessibilityLabel="Próximo ano"
+								accessibilityRole="button"
+								alignItems="center"
+								backgroundColor="surfaceMuted"
+								borderRadius="s50"
+								height={theme.spacing.s40}
+								justifyContent="center"
+								onPress={() =>
+									setSelectedPeriod(selectedMonth, selectedYear + 1)
+								}
+								width={theme.spacing.s40}
+							>
+								<Icon
+									color="textPrimary"
+									icon="ChevronRight"
+									size={20}
+									strokeWidth={ICON_STROKE_WIDTH}
+								/>
+							</TouchableOpacityBox>
 						</Box>
-					)}
+						<Box flexDirection="row" flexWrap="wrap" gap="s8" justifyContent="center">
+							{MONTH_LABELS.map((label, index) => {
+								const monthNumber = index + 1;
+								const selected = monthNumber === selectedMonth;
+								return (
+									<TouchableOpacityBox
+										key={label}
+										accessibilityRole="button"
+										alignItems="center"
+										backgroundColor={selected ? "midnight" : "surfaceMuted"}
+										borderRadius="s50"
+										onPress={() =>
+											setSelectedPeriod(monthNumber, selectedYear)
+										}
+										paddingHorizontal="s14"
+										paddingVertical="s10"
+									>
+										<Text
+											color={selected ? "white" : "textSecondary"}
+											fontWeight="semibold"
+											preset="body_12/14"
+										>
+											{label}
+										</Text>
+									</TouchableOpacityBox>
+								);
+							})}
+						</Box>
+					</Box>
 
 					{errorMessage ? (
 						<Text color="error" fontWeight="medium" preset="body_12/14">

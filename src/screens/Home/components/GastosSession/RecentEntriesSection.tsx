@@ -216,6 +216,10 @@ export function RecentEntriesSection({
 			const next = !current;
 			if (!next) {
 				setSearchQuery("");
+			} else {
+				requestAnimationFrame(() => {
+					onRequestScrollToY?.(Math.max(sectionOffsetRef.current - 12, 0));
+				});
 			}
 			return next;
 		});

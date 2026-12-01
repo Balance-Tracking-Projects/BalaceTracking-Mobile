@@ -8,20 +8,32 @@ type LoginFooterProps = {
 	canSubmit: boolean;
 	isSubmitting: boolean;
 	isKeyboardVisible: boolean;
+	isBiometricEnabled: boolean;
 	onSubmit: () => void;
 	onCreateAccount: () => void;
+	onBiometricLogin: () => void;
 };
 
 export function LoginFooter({
 	canSubmit,
 	isSubmitting,
 	isKeyboardVisible,
+	isBiometricEnabled,
 	onSubmit,
 	onCreateAccount,
+	onBiometricLogin,
 }: LoginFooterProps) {
 	return (
 		<Box gap="s12" paddingHorizontal="s24" paddingTop="s16">
 			<Button disabled={!canSubmit} onPress={onSubmit} title="Entrar" />
+			{isBiometricEnabled ? (
+				<Button
+					disabled={isSubmitting}
+					onPress={onBiometricLogin}
+					title="Entrar com biometria"
+					variant="createAccount"
+				/>
+			) : null}
 			{!isKeyboardVisible ? (
 				<>
 					<Box alignItems="center" flexDirection="row" gap="s12">

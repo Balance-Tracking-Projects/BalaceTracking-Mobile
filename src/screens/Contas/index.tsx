@@ -1,6 +1,6 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Alert,
 	Keyboard,
@@ -10,6 +10,7 @@ import {
 	ScrollView,
 	StyleSheet,
 	TextInput,
+	type LayoutChangeEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -19,12 +20,15 @@ import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
 import { useContas, type ContaListItem } from "@hooks/useContas";
 import type { TAppStackNavigationProp } from "@routes/types";
+import { entryHighlightStore } from "@store/entryHighlightStore";
 import { theme } from "@theme/theme";
 import {
 	currencyDigitsToNumber,
 	extractCurrencyDigits,
 	formatCurrencyFromDigits,
 } from "@utils/currencyInput";
+
+const HIGHLIGHT_MS = 2600;
 const CONTENT_TOP_RADIUS = "s32" as const;
 const CONTENT_TOP_RADIUS_PX = theme.borderRadii.s32;
 const TAB_BAR_CLEARANCE = theme.spacing.s100;
@@ -173,7 +177,9 @@ type AllContasRowProps = {
 	formatCurrency: (value?: number) => string;
 	hideValues: boolean;
 	showDivider: boolean;
+	highlighted?: boolean;
 	onPress: (item: ContaListItem) => void;
+	onLayout?: (event: LayoutChangeEvent) => void;
 };
 
 function AllContasRow({
@@ -181,7 +187,9 @@ function AllContasRow({
 	formatCurrency,
 	hideValues,
 	showDivider,
+	highlighted = false,
 	onPress,
+	onLayout,
 }: AllContasRowProps) {
 	const amountLabel =
 		item.amountType === "VARIABLE"
@@ -196,9 +204,17 @@ function AllContasRow({
 				activeOpacity={0.7}
 				alignItems="center"
 				flexDirection="row"
+				onLayout={onLayout}
 				onPress={() => onPress(item)}
 				paddingHorizontal="s12"
 				paddingVertical="s14"
+				style={
+					highlighted
+						? {
+								backgroundColor: "rgba(42, 110, 158, 0.12)",
+							}
+						: undefined
+				}
 			>
 				<Box flex={1.4} paddingRight="s6">
 					<Text
@@ -358,6 +374,192 @@ function EmptyList({ label }: { label: string }) {
 	);
 }
 
+type ContasTableCardProps = {
+	title: string;
+	fixedItems: ContaListItem[];
+	variableItems: ContaListItem[];
+	hideValues: boolean;
+	highlightedId: string | null;
+	formatCurrency: (value?: number) => string;
+	onPress: (item: ContaListItem) => void;
+	onToggleHideValues: () => void;
+	onRowLayout?: (id: string, y: number) => void;
+	emptyLabel: string;
+};
+
+function ContasTableCard({
+	title,
+	fixedItems,
+	variableItems,
+	hideValues,
+	highlightedId,
+	formatCurrency,
+	onPress,
+	onToggleHideValues,
+	onRowLayout,
+	emptyLabel,
+}: ContasTableCardProps) {
+	const hasItems = fixedItems.length > 0 || variableItems.length > 0;
+
+	return (
+		<Box gap="s12">
+			<Box
+				alignItems="center"
+				flexDirection="row"
+				justifyContent="space-between"
+			>
+				<Text color="neutral__07" fontWeight="semibold" preset="body_12/14">
+					{title}
+				</Text>
+				<TouchableOpacityBox
+					accessibilityLabel={hideValues ? "Mostrar valores" : "Ocultar valores"}
+					accessibilityRole="button"
+					hitSlop={8}
+					onPress={onToggleHideValues}
+					padding="s4"
+				>
+					<Icon
+						color="neutral__07"
+						icon={hideValues ? "Eye" : "EyeOff"}
+						size={18}
+						strokeWidth={ICON_STROKE}
+					/>
+				</TouchableOpacityBox>
+			</Box>
+
+			{!hasItems ? (
+				<EmptyList label={emptyLabel} />
+			) : (
+				<Box
+					backgroundColor="surface"
+					borderRadius="s20"
+					overflow="hidden"
+					style={{
+						borderColor: theme.colors.border,
+						borderWidth: 1,
+					}}
+				>
+					<Box
+						alignItems="center"
+						flexDirection="row"
+						paddingHorizontal="s12"
+						paddingVertical="s10"
+						style={{
+							borderBottomColor: theme.colors.border,
+							borderBottomWidth: 1,
+						}}
+					>
+						<Box flex={1.4} paddingRight="s6">
+							<Text
+								color="textSecondary"
+								fontWeight="semibold"
+								preset="body_12/14"
+							>
+								Título
+							</Text>
+						</Box>
+						<Box alignItems="center" flex={0.7}>
+							<Text
+								color="textSecondary"
+								fontWeight="semibold"
+								preset="body_12/14"
+							>
+								Dia
+							</Text>
+						</Box>
+						<Box alignItems="center" flex={0.7}>
+							<Text
+								color="textSecondary"
+								fontWeight="semibold"
+								preset="body_12/14"
+							>
+								Status
+							</Text>
+						</Box>
+						<Box alignItems="flex-end" flex={1.2}>
+							<Text
+								color="textSecondary"
+								fontWeight="semibold"
+								preset="body_12/14"
+							>
+								Valor
+							</Text>
+						</Box>
+					</Box>
+
+					{fixedItems.length > 0 ? (
+						<>
+							<Box paddingBottom="s4" paddingHorizontal="s16" paddingTop="s12">
+								<Text
+									color="textSecondary"
+									fontWeight="semibold"
+									preset="body_12/14"
+								>
+									VALOR FIXO
+								</Text>
+							</Box>
+							{fixedItems.map((item, index) => (
+								<AllContasRow
+									formatCurrency={formatCurrency}
+									hideValues={hideValues}
+									highlighted={highlightedId === item.id}
+									item={item}
+									key={`fixed-${item.id}`}
+									onLayout={
+										onRowLayout
+											? (event) =>
+													onRowLayout(item.id, event.nativeEvent.layout.y)
+											: undefined
+									}
+									onPress={onPress}
+									showDivider={
+										index < fixedItems.length - 1 || variableItems.length > 0
+									}
+								/>
+							))}
+						</>
+					) : null}
+
+					{variableItems.length > 0 ? (
+						<>
+							<Box
+								paddingBottom="s4"
+								paddingHorizontal="s16"
+								paddingTop={fixedItems.length > 0 ? "s12" : "s12"}
+							>
+								<Text
+									color="textSecondary"
+									fontWeight="semibold"
+									preset="body_12/14"
+								>
+									VALOR VARIÁVEL
+								</Text>
+							</Box>
+							{variableItems.map((item, index) => (
+								<AllContasRow
+									formatCurrency={formatCurrency}
+									hideValues={hideValues}
+									highlighted={highlightedId === item.id}
+									item={item}
+									key={`variable-${item.id}`}
+									onLayout={
+										onRowLayout
+											? (event) =>
+													onRowLayout(item.id, event.nativeEvent.layout.y)
+											: undefined
+									}
+									onPress={onPress}
+									showDivider={index < variableItems.length - 1}
+								/>
+							))}
+						</>
+					) : null}
+				</Box>
+			)}
+		</Box>
+	);
+}
+
 export function Contas() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
 	const insets = useSafeAreaInsets();
@@ -365,6 +567,8 @@ export function Contas() {
 		dueToday,
 		fixedItems,
 		variableItems,
+		incomeFixedItems,
+		incomeVariableItems,
 		isLoading,
 		isMutating,
 		errorMessage,
@@ -375,16 +579,53 @@ export function Contas() {
 	} = useContas();
 
 	const [hideValues, setHideValues] = useState(false);
+	const [hideIncomeValues, setHideIncomeValues] = useState(false);
 	const [registerTarget, setRegisterTarget] = useState<ContaListItem | null>(
 		null,
 	);
 	const [registerDigits, setRegisterDigits] = useState("");
+	const [highlightedId, setHighlightedId] = useState<string | null>(null);
+	const scrollRef = useRef<ScrollView>(null);
+	const rowOffsetRef = useRef<Record<string, number>>({});
+	const highlightRequestId = entryHighlightStore((state) => state.requestId);
+	const highlightEntryId = entryHighlightStore((state) => state.entryId);
+	const highlightRecurringId = entryHighlightStore((state) => state.recurringId);
+
+	const highlightTargetId = useMemo(
+		() => highlightRecurringId ?? highlightEntryId,
+		[highlightEntryId, highlightRecurringId],
+	);
 
 	useFocusEffect(
 		useCallback(() => {
 			void reload();
 		}, [reload]),
 	);
+
+	useEffect(() => {
+		if (!highlightRequestId || !highlightTargetId) {
+			return;
+		}
+
+		setHighlightedId(highlightTargetId);
+
+		const scrollTimer = setTimeout(() => {
+			const y = rowOffsetRef.current[highlightTargetId];
+			if (typeof y === "number") {
+				scrollRef.current?.scrollTo({ y: Math.max(y - 24, 0), animated: true });
+			}
+		}, 120);
+
+		const clearTimer = setTimeout(() => {
+			setHighlightedId(null);
+			entryHighlightStore.getState().clear();
+		}, HIGHLIGHT_MS);
+
+		return () => {
+			clearTimeout(scrollTimer);
+			clearTimeout(clearTimer);
+		};
+	}, [highlightRequestId, highlightTargetId]);
 
 	const openCreate = () => {
 		navigation.navigate("createConta");
@@ -423,7 +664,8 @@ export function Contas() {
 		}
 	};
 
-	const hasAllContas = fixedItems.length > 0 || variableItems.length > 0;
+	const hasIncomeContas =
+		incomeFixedItems.length > 0 || incomeVariableItems.length > 0;
 
 	return (
 		<Box backgroundColor="primary" flex={1} style={{ paddingTop: insets.top }}>
@@ -472,6 +714,7 @@ export function Contas() {
 				}}
 			>
 				<ScrollView
+					ref={scrollRef}
 					contentContainerStyle={{
 						paddingHorizontal: theme.spacing.s20,
 						paddingTop: theme.spacing.s24,
@@ -552,158 +795,41 @@ export function Contas() {
 								)}
 							</Box>
 
-							<Box gap="s12">
-								<Box
-									alignItems="center"
-									flexDirection="row"
-									justifyContent="space-between"
-								>
-									<Text
-										color="neutral__07"
-										fontWeight="semibold"
-										preset="body_12/14"
-									>
-										TODAS AS CONTAS
-									</Text>
-									<TouchableOpacityBox
-										accessibilityLabel={
-											hideValues ? "Mostrar valores" : "Ocultar valores"
-										}
-										accessibilityRole="button"
-										hitSlop={8}
-										onPress={() => setHideValues((current) => !current)}
-										padding="s4"
-									>
-										<Icon
-											color="neutral__07"
-											icon={hideValues ? "Eye" : "EyeOff"}
-											size={18}
-											strokeWidth={ICON_STROKE}
-										/>
-									</TouchableOpacityBox>
-								</Box>
+							<ContasTableCard
+								emptyLabel="Nenhuma conta cadastrada."
+								fixedItems={fixedItems}
+								formatCurrency={formatCurrency}
+								hideValues={hideValues}
+								highlightedId={highlightedId}
+								onPress={openEdit}
+								onRowLayout={(id, y) => {
+									rowOffsetRef.current[id] = y;
+								}}
+								onToggleHideValues={() =>
+									setHideValues((current) => !current)
+								}
+								title="TODAS AS CONTAS"
+								variableItems={variableItems}
+							/>
 
-								{!hasAllContas ? (
-									<EmptyList label="Nenhuma conta cadastrada." />
-								) : (
-									<Box
-										backgroundColor="surface"
-										borderRadius="s20"
-										overflow="hidden"
-										style={{
-											borderColor: theme.colors.border,
-											borderWidth: 1,
-										}}
-									>
-										<Box
-											alignItems="center"
-											flexDirection="row"
-											paddingHorizontal="s12"
-											paddingVertical="s10"
-											style={{
-												borderBottomColor: theme.colors.border,
-												borderBottomWidth: 1,
-											}}
-										>
-											<Box flex={1.4} paddingRight="s6">
-												<Text
-													color="textSecondary"
-													fontWeight="semibold"
-													preset="body_12/14"
-												>
-													Título
-												</Text>
-											</Box>
-											<Box alignItems="center" flex={0.7}>
-												<Text
-													color="textSecondary"
-													fontWeight="semibold"
-													preset="body_12/14"
-												>
-													Dia
-												</Text>
-											</Box>
-											<Box alignItems="center" flex={0.7}>
-												<Text
-													color="textSecondary"
-													fontWeight="semibold"
-													preset="body_12/14"
-												>
-													Status
-												</Text>
-											</Box>
-											<Box alignItems="flex-end" flex={1.2}>
-												<Text
-													color="textSecondary"
-													fontWeight="semibold"
-													preset="body_12/14"
-												>
-													Valor
-												</Text>
-											</Box>
-										</Box>
-
-										{fixedItems.length > 0 ? (
-											<>
-												<Box
-													paddingBottom="s4"
-													paddingHorizontal="s16"
-													paddingTop="s12"
-												>
-													<Text
-														color="textSecondary"
-														fontWeight="semibold"
-														preset="body_12/14"
-													>
-														VALOR FIXO
-													</Text>
-												</Box>
-												{fixedItems.map((item, index) => (
-													<AllContasRow
-														formatCurrency={formatCurrency}
-														hideValues={hideValues}
-														item={item}
-														key={`fixed-${item.id}`}
-														onPress={openEdit}
-														showDivider={
-															index < fixedItems.length - 1 ||
-															variableItems.length > 0
-														}
-													/>
-												))}
-											</>
-										) : null}
-
-										{variableItems.length > 0 ? (
-											<>
-												<Box
-													paddingBottom="s4"
-													paddingHorizontal="s16"
-													paddingTop={fixedItems.length > 0 ? "s12" : "s12"}
-												>
-													<Text
-														color="textSecondary"
-														fontWeight="semibold"
-														preset="body_12/14"
-													>
-														VALOR VARIÁVEL
-													</Text>
-												</Box>
-												{variableItems.map((item, index) => (
-													<AllContasRow
-														formatCurrency={formatCurrency}
-														hideValues={hideValues}
-														item={item}
-														key={`variable-${item.id}`}
-														onPress={openEdit}
-														showDivider={index < variableItems.length - 1}
-													/>
-												))}
-											</>
-										) : null}
-									</Box>
-								)}
-							</Box>
+							{hasIncomeContas ? (
+								<ContasTableCard
+									emptyLabel="Nenhuma entrada recorrente."
+									fixedItems={incomeFixedItems}
+									formatCurrency={formatCurrency}
+									hideValues={hideIncomeValues}
+									highlightedId={highlightedId}
+									onPress={openEdit}
+									onRowLayout={(id, y) => {
+										rowOffsetRef.current[id] = y;
+									}}
+									onToggleHideValues={() =>
+										setHideIncomeValues((current) => !current)
+									}
+									title="ENTRADAS RECORRENTES"
+									variableItems={incomeVariableItems}
+								/>
+							) : null}
 
 							{errorMessage ? (
 								<Text color="error" fontWeight="medium" preset="body_12/14">

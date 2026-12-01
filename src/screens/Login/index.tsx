@@ -1,9 +1,11 @@
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useState } from "react";
 import { Keyboard, Platform } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Box } from "@components/Box";
+import { Box, TouchableOpacityBox } from "@components/Box";
 import { BrandLogo } from "@components/BrandLogo";
+import { Icon } from "@components/Icon";
 import { KeyboardCollapsible } from "@components/KeyboardCollapsible";
 import { KeyboardScreen } from "@components/KeyboardScreen";
 import { ProcessStatus } from "@components/ProcessStatus";
@@ -11,11 +13,14 @@ import { ScreenBackground } from "@components/ScreenBackground";
 import { Text } from "@components/Text";
 import { useLogin } from "@hooks/useLogin";
 import type { TAuthStackNavigationProp } from "@routes/types";
+import { theme } from "@theme/theme";
 
 import { LoginFooter } from "./components/LoginFooter";
 import { LoginForm } from "./components/LoginForm";
 
 const INTRO_MAX_WIDTH = 370;
+const HEADER_ACTION_SIZE = theme.spacing.s40;
+const ICON_STROKE = 2;
 const KEYBOARD_SHOW_EVENT =
 	Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
 const KEYBOARD_HIDE_EVENT =
@@ -23,6 +28,7 @@ const KEYBOARD_HIDE_EVENT =
 
 export function Login() {
 	const navigation = useNavigation<TAuthStackNavigationProp>();
+	const insets = useSafeAreaInsets();
 	const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 	const {
 		email,
@@ -31,10 +37,12 @@ export function Login() {
 		errorMessage,
 		canSubmit,
 		isBiometricReady,
+		isBiometricEnabled,
 		showLoginForm,
 		setEmail,
 		setPassword,
 		submit,
+		performBiometricLogin,
 	} = useLogin();
 
 	useEffect(() => {
@@ -61,13 +69,41 @@ export function Login() {
 
 	return (
 		<ScreenBackground>
+			<Box
+				alignItems="flex-end"
+				paddingHorizontal="s20"
+				style={{ paddingTop: Math.max(insets.top, theme.spacing.s8) }}
+			>
+				<TouchableOpacityBox
+					accessibilityLabel="Opções de desenvolvedor"
+					accessibilityRole="button"
+					alignItems="center"
+					backgroundColor="whiteSubtle"
+					borderRadius="s50"
+					height={HEADER_ACTION_SIZE}
+					justifyContent="center"
+					onPress={() => navigation.navigate("developerOptions")}
+					width={HEADER_ACTION_SIZE}
+				>
+					<Icon
+						color="white"
+						icon="Settings"
+						size={20}
+						strokeWidth={ICON_STROKE}
+					/>
+				</TouchableOpacityBox>
+			</Box>
 			<KeyboardScreen
 				testID="signin-keyboard-screen"
 				footer={
 					<LoginFooter
 						canSubmit={canSubmit}
+						isBiometricEnabled={isBiometricEnabled}
 						isKeyboardVisible={isKeyboardVisible}
 						isSubmitting={isSubmitting}
+						onBiometricLogin={() => {
+							void performBiometricLogin();
+						}}
 						onCreateAccount={() => navigation.navigate("createAccount")}
 						onSubmit={submit}
 					/>
@@ -77,7 +113,7 @@ export function Login() {
 					flex={1}
 					justifyContent="center"
 					paddingHorizontal="s24"
-					paddingTop="s32"
+					paddingTop="s16"
 				>
 					<KeyboardCollapsible>
 						<Box gap="s20" paddingBottom="s20">

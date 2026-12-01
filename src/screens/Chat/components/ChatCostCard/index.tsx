@@ -1,9 +1,11 @@
 import { useWindowDimensions } from "react-native";
 
-import { Box } from "@components/Box";
+import { Box, TouchableOpacityBox } from "@components/Box";
 import { Icon, type IconName } from "@components/Icon";
 import { Text } from "@components/Text";
 import type { CostRecord } from "@domain/chat";
+import { entryHighlightStore } from "@store/entryHighlightStore";
+import { tabPageStore } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
 import {
 	formatApiClockTime,
@@ -84,12 +86,26 @@ export function ChatCostCard({ cost }: ChatCostCardProps) {
 	const amountLabel = formatCurrency(cost.price);
 	const iconName = categoryIcon(cost.category);
 
+	const handlePress = () => {
+		const entryId = cost.id?.trim();
+		if (entryId) {
+			entryHighlightStore.getState().requestHighlight({
+				entryId,
+			});
+		}
+		// Mesmo fluxo do botão "Ver gasto" (ContaForm): destaca o lançamento.
+		tabPageStore.getState().requestPage("gastos");
+	};
+
 	return (
-		<Box
+		<TouchableOpacityBox
+			accessibilityRole="button"
+			activeOpacity={0.9}
 			alignSelf="flex-start"
 			backgroundColor="navy"
 			borderRadius="s20"
 			maxWidth="90%"
+			onPress={handlePress}
 			overflow="hidden"
 			paddingHorizontal="s16"
 			paddingVertical="s16"
@@ -146,6 +162,6 @@ export function ChatCostCard({ cost }: ChatCostCardProps) {
 					) : null}
 				</Box>
 			</Box>
-		</Box>
+		</TouchableOpacityBox>
 	);
 }

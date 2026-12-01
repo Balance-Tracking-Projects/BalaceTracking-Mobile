@@ -19,7 +19,11 @@ import { Icon } from "@components/Icon";
 import { KeyboardScreen } from "@components/KeyboardScreen";
 import { ScreenBackground } from "@components/ScreenBackground";
 import { Text } from "@components/Text";
-import type { AmountType, CreateRecurringInput } from "@domain/recurring";
+import type {
+	AmountType,
+	CreateRecurringInput,
+	TransactionType,
+} from "@domain/recurring";
 import { useContas } from "@hooks/useContas";
 import { useTags } from "@hooks/useTags";
 import type { AppRouteProp, TAppStackNavigationProp } from "@routes/types";
@@ -302,6 +306,8 @@ export function ContaForm() {
 	const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
 	const [hasEndMonth, setHasEndMonth] = useState(false);
 	const [endMonth, setEndMonth] = useState(() => new Date());
+	const [transactionType, setTransactionType] =
+		useState<TransactionType>("EXPENSE");
 	const [tag, setTag] = useState("Outros");
 	const [errorMessage, setErrorMessage] = useState("");
 	const [pickerMode, setPickerMode] = useState<PickerMode>(null);
@@ -351,6 +357,7 @@ export function ContaForm() {
 			} else {
 				setEndMonth(new Date());
 			}
+			setTransactionType(initial.transactionType ?? "EXPENSE");
 			setTag(initial.tag || "Outros");
 			setErrorMessage("");
 			setPickerMode(null);
@@ -371,6 +378,7 @@ export function ContaForm() {
 		setSelectedMonths([]);
 		setHasEndMonth(false);
 		setEndMonth(new Date());
+		setTransactionType("EXPENSE");
 		setTag(DEFAULT_TAGS[0]?.name ?? "Outros");
 		setErrorMessage("");
 		setPickerMode(null);
@@ -489,7 +497,7 @@ export function ContaForm() {
 			title: nextTitle,
 			amountType,
 			amount,
-			transactionType: "EXPENSE",
+			transactionType,
 			dueDay,
 			recurrenceType: repeatEveryMonth ? "EVERY_MONTH" : "SELECTED_MONTHS",
 			repeatMonths,
@@ -1002,6 +1010,20 @@ export function ContaForm() {
 						</Box>
 					)}
 
+					<Box gap="s8">
+						<FieldLabel>TIPO DE TRANSFERÊNCIA</FieldLabel>
+						<SegmentToggle
+							activeColor="midnight"
+							leftLabel="Entrada"
+							onChange={(isIncome) => {
+								setTransactionType(isIncome ? "INCOME" : "EXPENSE");
+								setErrorMessage("");
+							}}
+							rightLabel="Saída"
+							value={transactionType === "INCOME"}
+						/>
+					</Box>
+
 					<Box gap="s8" paddingBottom="s8">
 						<FieldLabel>CATEGORIA</FieldLabel>
 						<Box flexDirection="row" flexWrap="wrap" gap="s8">
@@ -1058,7 +1080,7 @@ export function ContaForm() {
 			) : null}
 
 			<Modal
-				animationType="slide"
+				animationType="fade"
 				onRequestClose={closePicker}
 				transparent
 				visible={

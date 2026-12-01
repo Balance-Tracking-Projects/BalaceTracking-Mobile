@@ -9,17 +9,15 @@ import { KeyboardScreen } from "@components/KeyboardScreen";
 import { ScreenBackground } from "@components/ScreenBackground";
 import { Text } from "@components/Text";
 import { useDeveloperOptions } from "@hooks/useDeveloperOptions";
-import type { TAppStackNavigationProp } from "@routes/types";
 import { theme } from "@theme/theme";
 
 export function DeveloperOptions() {
-	const navigation = useNavigation<TAppStackNavigationProp>();
+	const navigation = useNavigation();
 	const {
 		mode,
 		setMode,
 		customUrl,
 		setCustomUrl,
-		defaultUrl,
 		effectiveUrl,
 		isLoading,
 		isSaving,
@@ -27,6 +25,8 @@ export function DeveloperOptions() {
 		successMessage,
 		save,
 	} = useDeveloperOptions();
+
+	const showEffectiveUrl = mode === "custom" && Boolean(effectiveUrl.trim());
 
 	return (
 		<ScreenBackground variant="light">
@@ -59,7 +59,7 @@ export function DeveloperOptions() {
 						marginTop="s8"
 						preset="body_14/20"
 					>
-						Defina a URL da API (padrão do app ou personalizada).
+						Defina a URL da API.
 					</Text>
 
 					{isLoading ? (
@@ -78,8 +78,8 @@ export function DeveloperOptions() {
 							<Box flexDirection="row" gap="s8">
 								{(
 									[
-										{ id: "default" as const, label: "Padrão" },
-										{ id: "custom" as const, label: "Personalizada" },
+										{ id: "default" as const, label: "URL padrão" },
+										{ id: "custom" as const, label: "URL personalizada" },
 									] as const
 								).map((option) => {
 									const selected = mode === option.id;
@@ -87,6 +87,7 @@ export function DeveloperOptions() {
 										<TouchableOpacityBox
 											key={option.id}
 											accessibilityRole="button"
+											alignItems="center"
 											backgroundColor={selected ? "primary" : "surface"}
 											borderRadius="s50"
 											flex={1}
@@ -98,10 +99,8 @@ export function DeveloperOptions() {
 													: {
 															borderColor: theme.colors.border,
 															borderWidth: 1,
-															alignItems: "center",
 														}
 											}
-											alignItems="center"
 										>
 											<Text
 												color={selected ? "white" : "textPrimary"}
@@ -121,7 +120,7 @@ export function DeveloperOptions() {
 									autoCorrect={false}
 									label="URL DA API"
 									onChangeText={setCustomUrl}
-									placeholder="https://seu-host.ngrok-free.app"
+									placeholder="https://seu-host.exemplo.com"
 									value={customUrl}
 								/>
 							) : (
@@ -135,7 +134,27 @@ export function DeveloperOptions() {
 										fontWeight="regular"
 										preset="body_12/14"
 									>
-										Padrão
+										Usando a URL padrão do aplicativo.
+									</Text>
+								</Box>
+							)}
+
+							{showEffectiveUrl ? (
+								<Box
+									backgroundColor="surface"
+									borderRadius="s16"
+									padding="s14"
+									style={{
+										borderColor: theme.colors.border,
+										borderWidth: 1,
+									}}
+								>
+									<Text
+										color="textSecondary"
+										fontWeight="regular"
+										preset="body_12/14"
+									>
+										URL efetiva
 									</Text>
 									<Text
 										color="textPrimary"
@@ -143,36 +162,10 @@ export function DeveloperOptions() {
 										marginTop="s4"
 										preset="body_12/14"
 									>
-										{defaultUrl}
+										{effectiveUrl}
 									</Text>
 								</Box>
-							)}
-
-							<Box
-								backgroundColor="surface"
-								borderRadius="s16"
-								padding="s14"
-								style={{
-									borderColor: theme.colors.border,
-									borderWidth: 1,
-								}}
-							>
-								<Text
-									color="textSecondary"
-									fontWeight="regular"
-									preset="body_12/14"
-								>
-									URL efetiva
-								</Text>
-								<Text
-									color="textPrimary"
-									fontWeight="medium"
-									marginTop="s4"
-									preset="body_12/14"
-								>
-									{effectiveUrl}
-								</Text>
-							</Box>
+							) : null}
 
 							{errorMessage ? (
 								<Text color="error" fontWeight="medium" preset="body_12/14">

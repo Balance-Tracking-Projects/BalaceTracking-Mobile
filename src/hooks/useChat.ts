@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import {
+	createAudioPlayer,
 	getRecordingPermissionsAsync,
 	RecordingPresets,
 	requestRecordingPermissionsAsync,
@@ -97,6 +98,7 @@ function mapHistoryItemsToMessages(items: CostHistoryItem[]): ChatUiMessage[] {
 			role: "assistant",
 			type: "cost",
 			cost: {
+				id: item.id,
 				name: item.name,
 				description: item.description,
 				price: item.price,
@@ -159,10 +161,15 @@ export function useChat() {
 	const [isRefreshingHistory, setIsRefreshingHistory] = useState(false);
 	const [hasMoreHistory, setHasMoreHistory] = useState(true);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+	const [isRecordingUi, setIsRecordingUi] = useState(false);
 
 	const loadedPageRef = useRef(-1);
 	const hasMoreRef = useRef(true);
 	const isRefreshingRef = useRef(false);
+	const micPermissionGrantedRef = useRef(false);
+	const recordBeepPlayerRef = useRef<ReturnType<typeof createAudioPlayer> | null>(
+		null,
+	);
 
 	const loadInitialHistory = useCallback(async () => {
 		const { messages: storedMessages } = chatMessagesStore.getState();
@@ -270,8 +277,13 @@ export function useChat() {
 	}, [loadInitialHistory]);
 
 	const ensureMicrophonePermission = useCallback(async (): Promise<boolean> => {
+		if (micPermissionGrantedRef.current) {
+			return true;
+		}
+
 		const current = await getRecordingPermissionsAsync();
 		if (current.granted) {
+			micPermissionGrantedRef.current = true;
 			return true;
 		}
 
@@ -284,8 +296,47 @@ export function useChat() {
 			return false;
 		}
 
+		micPermissionGrantedRef.current = true;
 		return true;
 	}, []);
+
+	const playRecordStartBeep = useCallback(() => {
+		try {
+			const existing = recordBeepPlayerRef.current;
+			if (existing) {
+				existing.seekTo(0);
+				existing.play();
+				return;
+			}
+
+			const player = createAudioPlayer(
+				// eslint-disable-next-line @typescript-eslint/no-require-imports
+				require("../../assets/record-start.wav"),
+			);
+			recordBeepPlayerRef.current = player;
+			player.play();
+		} catch {
+			// Som opcional — não bloqueia a gravação.
+		}
+	}, []);
+
+	useEffect(() => {
+		void ensureMicrophonePermission();
+		void setAudioModeAsync({
+			allowsRecording: true,
+			playsInSilentMode: true,
+		}).catch(() => undefined);
+
+		return () => {
+			const player = recordBeepPlayerRef.current;
+			recordBeepPlayerRef.current = null;
+			try {
+				player?.remove();
+			} catch {
+				// ignore
+			}
+		};
+	}, [ensureMicrophonePermission]);
 
 	const sendTextMessage = useCallback(async () => {
 		const text = draft.trim();
@@ -362,21 +413,25 @@ export function useChat() {
 			isSubmitting ||
 			isRecordingSessionRef.current ||
 			recorderState.isRecording ||
+			isRecordingUi ||
 			pendingAudio
 		) {
 			return;
 		}
 
+		stopAfterStartRef.current = false;
+		cancelAfterStartRef.current = false;
+		setIsRecordingUi(true);
+		setErrorMessage(null);
+		playRecordStartBeep();
+
 		const granted = await ensureMicrophonePermission();
 		if (!granted) {
+			setIsRecordingUi(false);
 			return;
 		}
 
-		stopAfterStartRef.current = false;
-		cancelAfterStartRef.current = false;
-
 		try {
-			setErrorMessage(null);
 			await setAudioModeAsync({
 				allowsRecording: true,
 				playsInSilentMode: true,
@@ -394,6 +449,7 @@ export function useChat() {
 					// ignore
 				} finally {
 					isRecordingSessionRef.current = false;
+					setIsRecordingUi(false);
 					setPendingAudio(null);
 					await setAudioModeAsync({
 						allowsRecording: false,
@@ -419,6 +475,7 @@ export function useChat() {
 					setErrorMessage("Não foi possível finalizar a gravação.");
 				} finally {
 					isRecordingSessionRef.current = false;
+					setIsRecordingUi(false);
 					await setAudioModeAsync({
 						allowsRecording: false,
 						playsInSilentMode: true,
@@ -427,13 +484,16 @@ export function useChat() {
 			}
 		} catch {
 			isRecordingSessionRef.current = false;
+			setIsRecordingUi(false);
 			setErrorMessage("Não foi possível iniciar a gravação.");
 			Alert.alert("Áudio", "Não foi possível iniciar a gravação.");
 		}
 	}, [
 		ensureMicrophonePermission,
+		isRecordingUi,
 		isSubmitting,
 		pendingAudio,
+		playRecordStartBeep,
 		recorder,
 		recorderState.isRecording,
 	]);
@@ -445,6 +505,7 @@ export function useChat() {
 
 		if (!isRecordingSessionRef.current && !recorderState.isRecording) {
 			stopAfterStartRef.current = true;
+			setIsRecordingUi(false);
 			return;
 		}
 
@@ -471,6 +532,7 @@ export function useChat() {
 			setErrorMessage("Não foi possível finalizar a gravação.");
 			Alert.alert("Áudio", "Não foi possível finalizar a gravação.");
 		} finally {
+			setIsRecordingUi(false);
 			await setAudioModeAsync({
 				allowsRecording: false,
 				playsInSilentMode: true,
@@ -486,6 +548,7 @@ export function useChat() {
 	const cancelRecording = useCallback(async () => {
 		if (!isRecordingSessionRef.current && !recorderState.isRecording) {
 			cancelAfterStartRef.current = true;
+			setIsRecordingUi(false);
 			setPendingAudio(null);
 			return;
 		}
@@ -498,6 +561,7 @@ export function useChat() {
 			isRecordingSessionRef.current = false;
 			stopAfterStartRef.current = false;
 			cancelAfterStartRef.current = false;
+			setIsRecordingUi(false);
 			setPendingAudio(null);
 			setErrorMessage(null);
 			await setAudioModeAsync({
@@ -598,7 +662,7 @@ export function useChat() {
 		isLoadingHistory,
 		isRefreshingHistory,
 		hasMoreHistory,
-		isRecording: recorderState.isRecording,
+		isRecording: isRecordingUi || recorderState.isRecording,
 		recordingDurationMillis: recorderState.durationMillis,
 		errorMessage,
 		sendTextMessage,

@@ -366,6 +366,7 @@ export function Finances({ embedded = false }: FinancesProps) {
 							gap="s8"
 							onPress={() => openEdit("balance")}
 							padding="s20"
+							style={{ position: "relative" }}
 						>
 							<Text color="whiteMuted" fontWeight="semibold" preset="body_12/14">
 								SALDO DISPONÍVEL
@@ -373,9 +374,21 @@ export function Finances({ embedded = false }: FinancesProps) {
 							<Text color="white" fontWeight="bold" preset="headline_24/32">
 								{balanceLabel}
 							</Text>
-							<Text color="whiteMuted" fontWeight="regular" preset="body_12/14">
-								Toque para editar
-							</Text>
+							<Box
+								style={{
+									bottom: theme.spacing.s12,
+									left: theme.spacing.s12,
+									opacity: 0.55,
+									position: "absolute",
+								}}
+							>
+								<Icon
+									color="white"
+									icon="SquarePen"
+									size={14}
+									strokeWidth={2}
+								/>
+							</Box>
 						</TouchableOpacityBox>
 
 						<Box flexDirection="row" gap="s12">
@@ -390,6 +403,7 @@ export function Finances({ embedded = false }: FinancesProps) {
 								style={{
 									borderColor: theme.colors.border,
 									borderWidth: 1,
+									position: "relative",
 								}}
 							>
 								<Text
@@ -414,8 +428,23 @@ export function Finances({ embedded = false }: FinancesProps) {
 									fontWeight="regular"
 									preset="body_12/14"
 								>
-									por mês · toque para editar
+									por mês
 								</Text>
+								<Box
+									style={{
+										bottom: theme.spacing.s12,
+										left: theme.spacing.s12,
+										opacity: 0.45,
+										position: "absolute",
+									}}
+								>
+									<Icon
+										color="textSecondary"
+										icon="SquarePen"
+										size={14}
+										strokeWidth={2}
+									/>
+								</Box>
 							</TouchableOpacityBox>
 
 							<Box
@@ -457,14 +486,13 @@ export function Finances({ embedded = false }: FinancesProps) {
 						</Box>
 
 						<Box
-							backgroundColor={surplusPositive ? "success" : "error"}
+							backgroundColor="surface"
 							borderRadius="s16"
-							opacity={surplusPositive ? 0.18 : 0.14}
 							padding="s16"
 							style={{
 								backgroundColor: surplusPositive
-									? "rgba(114, 166, 148, 0.22)"
-									: "rgba(220, 80, 80, 0.18)",
+									? "rgba(114, 166, 148, 0.92)"
+									: "rgba(220, 80, 80, 0.92)",
 							}}
 						>
 							<Box
@@ -472,28 +500,20 @@ export function Finances({ embedded = false }: FinancesProps) {
 								flexDirection="row"
 								justifyContent="space-between"
 							>
-								<Text
-									color="textPrimary"
-									fontWeight="semibold"
-									preset="body_14/20"
-								>
+								<Text color="white" fontWeight="semibold" preset="body_14/20">
 									Sobra por mês
 								</Text>
-								<Text
-									color={surplusPositive ? "success" : "error"}
-									fontWeight="bold"
-									preset="body_14/20"
-								>
+								<Text color="white" fontWeight="bold" preset="body_14/20">
 									{surplusLabel}
 								</Text>
 							</Box>
 							{variableExpensesCount > 0 ? (
 								<Text
-									color="textSecondary"
+									color="white"
 									fontWeight="regular"
 									marginTop="s4"
 									preset="body_12/14"
-									style={{ alignSelf: "flex-end" }}
+									style={{ alignSelf: "flex-end", opacity: 0.85 }}
 								>
 									+ {variableExpensesCount} conta
 									{variableExpensesCount === 1 ? "" : "s"} variável

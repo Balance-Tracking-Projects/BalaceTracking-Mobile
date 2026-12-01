@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { RefreshControl, ScrollView } from "react-native";
+import { Keyboard, RefreshControl, ScrollView } from "react-native";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
@@ -48,6 +48,7 @@ export function GastosSession() {
 		errorMessage,
 		totalSpentLabel,
 		totalPlannedExpenseLabel,
+		totalIncomeLabel,
 		budgetLimit,
 		budgetLimitLabel,
 		budgetProgress,
@@ -67,9 +68,29 @@ export function GastosSession() {
 	const highlightRequestId = entryHighlightStore((state) => state.requestId);
 	const [selectedDay, setSelectedDay] = useState<number | null>(null);
 	const [hideValues, setHideValues] = useState(false);
+	const [keyboardHeight, setKeyboardHeight] = useState(0);
 
 	reloadRef.current = reload;
 	reloadBudgetRef.current = reloadBudget;
+
+	useEffect(() => {
+		const onShow = (event: { endCoordinates?: { height?: number } }) => {
+			setKeyboardHeight(event.endCoordinates?.height ?? 0);
+		};
+		const onHide = () => setKeyboardHeight(0);
+
+		const showSub = Keyboard.addListener("keyboardWillShow", onShow);
+		const hideSub = Keyboard.addListener("keyboardWillHide", onHide);
+		const showSubAndroid = Keyboard.addListener("keyboardDidShow", onShow);
+		const hideSubAndroid = Keyboard.addListener("keyboardDidHide", onHide);
+
+		return () => {
+			showSub.remove();
+			hideSub.remove();
+			showSubAndroid.remove();
+			hideSubAndroid.remove();
+		};
+	}, []);
 
 	useEffect(() => {
 		setSelectedDay(null);
@@ -239,10 +260,15 @@ export function GastosSession() {
 					alwaysBounceVertical
 					bounces
 					contentContainerStyle={{
-						paddingBottom: theme.spacing.s100 + theme.spacing.s24,
+						paddingBottom:
+							theme.spacing.s100 +
+							theme.spacing.s24 +
+							keyboardHeight,
 						paddingHorizontal: theme.spacing.s20,
 						paddingTop: theme.spacing.s20,
 					}}
+					keyboardDismissMode="on-drag"
+					keyboardShouldPersistTaps="handled"
 					refreshControl={
 						<RefreshControl
 							colors={[theme.colors.primary]}
@@ -408,7 +434,13 @@ export function GastosSession() {
 								totalPlannedExpenseLabel &&
 								!hideValues ? (
 									<Text color="whiteMuted" fontWeight="regular" preset="body_12/14">
-										Planejado (futuro): {totalPlannedExpenseLabel}
+										Planejado: {totalPlannedExpenseLabel}
+									</Text>
+								) : null}
+
+								{mode === "month" && totalIncomeLabel && !hideValues ? (
+									<Text color="whiteMuted" fontWeight="regular" preset="body_12/14">
+										Entradas: {totalIncomeLabel}
 									</Text>
 								) : null}
 

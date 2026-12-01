@@ -17,15 +17,21 @@ type UseConfirmTransactionParams = {
 	onSuccess?: () => void;
 };
 
-function formatCurrency(value: number): string {
-	return new Intl.NumberFormat("pt-BR", {
-		style: "currency",
-		currency: "BRL",
-	}).format(value);
-}
-
 function periodToYearMonth(month: number, year: number): string {
 	return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+function yearMonthToParts(value: string): { month: number; year: number } | null {
+	const match = /^(\d{4})-(\d{2})$/.exec(value.trim());
+	if (!match) {
+		return null;
+	}
+	const year = Number(match[1]);
+	const month = Number(match[2]);
+	if (!year || month < 1 || month > 12) {
+		return null;
+	}
+	return { year, month };
 }
 
 export function useConfirmTransaction({
@@ -35,23 +41,43 @@ export function useConfirmTransaction({
 	onSuccess,
 }: UseConfirmTransactionParams) {
 	const isVariable = entry.amountType === "VARIABLE";
-	const [amountDigits, setAmountDigits] = useState("");
+	const initialAmountDigits =
+		entry.price > 0 ? String(Math.round(entry.price * 100)) : "";
+	const [amountDigits, setAmountDigits] = useState(initialAmountDigits);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+	const initialSelected = useMemo(() => {
+		const fromEntry = entry.recurringReferenceMonth
+			? yearMonthToParts(entry.recurringReferenceMonth)
+			: null;
+		if (fromEntry) {
+			return fromEntry;
+		}
+		if (month >= 1 && month <= 12 && year > 0) {
+			return { month, year };
+		}
+		const now = new Date();
+		return { month: now.getMonth() + 1, year: now.getFullYear() };
+	}, [entry.recurringReferenceMonth, month, year]);
+
+	const [selectedMonth, setSelectedMonth] = useState(initialSelected.month);
+	const [selectedYear, setSelectedYear] = useState(initialSelected.year);
 
 	const amountDisplay = useMemo(
 		() => (amountDigits ? formatCurrencyFromDigits(amountDigits) : ""),
 		[amountDigits],
 	);
 
-	const fixedAmountLabel = useMemo(
-		() => formatCurrency(entry.price),
-		[entry.price],
-	);
-
 	const setAmount = useCallback((value: string) => {
 		setErrorMessage(null);
 		setAmountDigits(extractCurrencyDigits(value));
+	}, []);
+
+	const setSelectedPeriod = useCallback((nextMonth: number, nextYear: number) => {
+		setSelectedMonth(nextMonth);
+		setSelectedYear(nextYear);
+		setErrorMessage(null);
 	}, []);
 
 	const canSubmit = useMemo(() => {
@@ -61,17 +87,8 @@ export function useConfirmTransaction({
 		if (!entry.recurringTransactionId?.trim()) {
 			return false;
 		}
-		if (isVariable) {
-			return currencyDigitsToNumber(amountDigits) > 0;
-		}
-		return entry.price > 0;
-	}, [
-		amountDigits,
-		entry.price,
-		entry.recurringTransactionId,
-		isSubmitting,
-		isVariable,
-	]);
+		return currencyDigitsToNumber(amountDigits) > 0;
+	}, [amountDigits, entry.recurringTransactionId, isSubmitting]);
 
 	const submit = useCallback(async () => {
 		if (!canSubmit) {
@@ -87,9 +104,7 @@ export function useConfirmTransaction({
 			return;
 		}
 
-		const amount = isVariable
-			? currencyDigitsToNumber(amountDigits)
-			: entry.price;
+		const amount = currencyDigitsToNumber(amountDigits);
 
 		if (amount <= 0) {
 			Alert.alert("Valor inválido", "Informe um valor válido.");
@@ -97,9 +112,7 @@ export function useConfirmTransaction({
 		}
 
 		const referenceMonth =
-			entry.recurringReferenceMonth ??
-			periodToYearMonth(month, year) ??
-			toYearMonth();
+			periodToYearMonth(selectedMonth, selectedYear) || toYearMonth();
 
 		setIsSubmitting(true);
 		setErrorMessage(null);
@@ -123,19 +136,15 @@ export function useConfirmTransaction({
 	}, [
 		amountDigits,
 		canSubmit,
-		entry.price,
-		entry.recurringReferenceMonth,
 		entry.recurringTransactionId,
-		isVariable,
-		month,
 		onSuccess,
-		year,
+		selectedMonth,
+		selectedYear,
 	]);
 
 	return {
 		isVariable,
 		amountDisplay,
-		fixedAmountLabel,
 		isSubmitting,
 		errorMessage,
 		canSubmit,
@@ -143,6 +152,8 @@ export function useConfirmTransaction({
 		submit,
 		title: entry.title,
 		category: entry.tags[0]?.trim() || "Outros",
-		plannedDate: entry.recurringPlannedDate ?? entry.spentDate,
+		selectedMonth,
+		selectedYear,
+		setSelectedPeriod,
 	};
 }
