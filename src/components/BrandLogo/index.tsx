@@ -20,7 +20,7 @@ export function BrandLogo({ size = LOGO_SIZE }: BrandLogoProps) {
 			shadowRadius={SHADOW_RADIUS}
 		>
 			<ImageBox
-				accessibilityLabel="Símbolo do Balance Tracking"
+				accessibilityLabel="Símbolo do Balancio"
 				height={size}
 				source={require("../../../assets/icon.png")}
 				width={size}

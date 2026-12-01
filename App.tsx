@@ -1,16 +1,28 @@
 import { ThemeProvider } from "@shopify/restyle";
 import * as SplashScreen from "expo-splash-screen";
 import { useCallback, useEffect, useState } from "react";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { OneSignal } from "react-native-onesignal";
+// TEMP: push/OneSignal desabilitado — Personal Team não suporta Push Notifications.
+// Reativar quando houver Apple Developer pago + entitlements de push.
+// import { OneSignal } from "react-native-onesignal";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { Box } from "@components/Box";
-import { LoginScreen } from "@screens/Login";
+import Routes from "@routes/index";
+import {
+	initializeAnalytics,
+	initializeCrashlytics,
+	initializeFirebase,
+	initializePerformance,
+} from "@sdks/sdkHub";
+import { applyStoredApiBaseUrl } from "@utils/apiBaseUrl";
+import { getDeviceId } from "@utils/deviceId";
+import { ensureFreshInstallAuthCleanup } from "@utils/freshInstallAuthCleanup";
 import { theme } from "@theme/theme";
 
 if (__DEV__) {
-	require("./ReactotronConfig");
+	require("@config/reactotron");
 }
 
 SplashScreen.preventAutoHideAsync();
@@ -19,13 +31,28 @@ export default function App() {
 	const [appIsReady, setAppIsReady] = useState(false);
 
 	useEffect(() => {
-		const appId = process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID;
+		const bootstrap = async () => {
+			initializeFirebase();
+			initializeAnalytics();
+			initializeCrashlytics();
+			initializePerformance();
 
-		if (appId) {
-			OneSignal.initialize(appId);
-		}
+			// TEMP: push/OneSignal desabilitado para prebuild/build com Personal Team.
+			// const appId = process.env.EXPO_PUBLIC_ONESIGNAL_APP_ID;
+			// if (appId) {
+			// 	OneSignal.initialize(appId);
+			// }
 
-		setAppIsReady(true);
+			try {
+				await ensureFreshInstallAuthCleanup();
+				await applyStoredApiBaseUrl();
+				await getDeviceId();
+			} finally {
+				setAppIsReady(true);
+			}
+		};
+
+		bootstrap();
 	}, []);
 
 	const onLayoutRootView = useCallback(() => {
@@ -39,14 +66,16 @@ export default function App() {
 	}
 
 	return (
-		<ThemeProvider theme={theme}>
-			<SafeAreaProvider>
-				<KeyboardProvider>
-					<Box flex={1} onLayout={onLayoutRootView}>
-						<LoginScreen />
-					</Box>
-				</KeyboardProvider>
-			</SafeAreaProvider>
-		</ThemeProvider>
+		<GestureHandlerRootView style={{ flex: 1 }}>
+			<ThemeProvider theme={theme}>
+				<SafeAreaProvider>
+					<KeyboardProvider>
+						<Box flex={1} onLayout={onLayoutRootView}>
+							<Routes />
+						</Box>
+					</KeyboardProvider>
+				</SafeAreaProvider>
+			</ThemeProvider>
+		</GestureHandlerRootView>
 	);
 }

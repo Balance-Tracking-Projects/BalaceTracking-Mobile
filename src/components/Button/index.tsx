@@ -1,10 +1,8 @@
-import { ArrowRight } from "lucide-react-native";
-import { TouchableOpacityProps } from "react-native";
-
 import {
 	TouchableOpacityBox,
 	TouchableOpacityBoxProps,
 } from "@components/Box";
+import { Icon } from "@components/Icon";
 import { Text, TextProps } from "@components/Text";
 import { theme, ThemeColors } from "@theme/theme";
 
@@ -23,15 +21,15 @@ type ButtonStyle = {
 	textColor: ThemeColors;
 };
 
-type ButtonProps = Omit<TouchableOpacityBoxProps, "onPress"> &
-	Pick<TouchableOpacityProps, "onPress"> & {
-		title: string;
-		preset?: ButtonPreset;
-		variant?: ButtonVariant;
-		disabled?: boolean;
-		showRightIcon?: boolean;
-		textPreset?: TextProps["preset"];
-	};
+type ButtonProps = Omit<TouchableOpacityBoxProps, "onPress"> & {
+	onPress?: TouchableOpacityBoxProps["onPress"];
+	title: string;
+	preset?: ButtonPreset;
+	variant?: ButtonVariant;
+	disabled?: boolean;
+	showRightIcon?: boolean;
+	textPreset?: TextProps["preset"];
+};
 
 const BUTTON_STYLES: Record<
 	ButtonPreset,
@@ -73,6 +71,19 @@ const BUTTON_STYLES: Record<
 	},
 };
 
+const DISABLED_BUTTON_STYLES: Record<ButtonPreset, ButtonStyle> = {
+	default: {
+		backgroundColor: "primaryMuted",
+		borderColor: "primaryMuted",
+		textColor: "white",
+	},
+	outline: {
+		backgroundColor: "transparent",
+		borderColor: "primaryMuted",
+		textColor: "primaryMuted",
+	},
+};
+
 export function Button({
 	disabled = false,
 	onPress,
@@ -83,11 +94,15 @@ export function Button({
 	variant = "default",
 	...buttonProps
 }: ButtonProps) {
-	const buttonStyle = BUTTON_STYLES[preset][variant];
+	const buttonStyle =
+		disabled && variant === "default"
+			? DISABLED_BUTTON_STYLES[preset]
+			: BUTTON_STYLES[preset][variant];
 
 	return (
 		<TouchableOpacityBox
 			accessibilityRole="button"
+			accessibilityState={{ disabled }}
 			activeOpacity={ACTIVE_OPACITY}
 			alignItems="center"
 			backgroundColor={buttonStyle.backgroundColor}
@@ -111,8 +126,9 @@ export function Button({
 				{title}
 			</Text>
 			{showRightIcon ? (
-				<ArrowRight
-					color={theme.colors[buttonStyle.textColor]}
+				<Icon
+					color={buttonStyle.textColor}
+					icon="ArrowRight"
 					size={ICON_SIZE}
 					strokeWidth={ICON_STROKE_WIDTH}
 				/>

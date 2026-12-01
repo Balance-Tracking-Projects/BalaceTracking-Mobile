@@ -20,7 +20,7 @@ TypeScript e Expo.
 - Tema: `src/theme/theme.ts`
 - Box: `src/components/Box`
 - Fontes Montserrat: `src/assets/fonts`
-- Reactotron: `ReactotronConfig.ts`
+- Reactotron: `src/config/reactotron.ts`
 
 ## Instalação
 
@@ -69,3 +69,9 @@ Crie `.env.local` quando for usar push:
 ```dotenv
 EXPO_PUBLIC_ONESIGNAL_APP_ID=seu-app-id
 ```
+
+## API
+
+`EnvConfig.BASE_URL` em `src/config/env.config.ts` (vazio por enquanto).
+
+Conta: `src/services/user.service.ts` (`POST /auth/register`, `POST /auth/login`). Sem `device_id` no body.

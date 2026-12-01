@@ -1,0 +1,40 @@
+import { create } from "zustand";
+
+export type TabPageId = "chat" | "gastos" | "contas" | "financas" | "user";
+
+/** Ordem visual da tab bar, da esquerda para a direita. */
+export const TAB_PAGE_ORDER: TabPageId[] = [
+	"chat",
+	"gastos",
+	"contas",
+	"financas",
+	"user",
+];
+
+type TTabPageStore = {
+	activePage: TabPageId;
+	/** Sobe só quando a tab bar pede troca (dispara o scroll animado). */
+	requestId: number;
+	requestPage: (page: TabPageId) => void;
+	/** Posiciona sem animação, antes de a tab bar montar. */
+	showPage: (page: TabPageId) => void;
+	/** Sincroniza após swipe — sem reanimar. */
+	syncPage: (page: TabPageId) => void;
+};
+
+export const tabPageStore = create<TTabPageStore>((set) => ({
+	activePage: "gastos",
+	requestId: 0,
+	requestPage: (page) =>
+		set((state) => ({
+			activePage: page,
+			requestId: state.requestId + 1,
+		})),
+	showPage: (page) => set({ activePage: page, requestId: 0 }),
+	syncPage: (page) =>
+		set((state) => (state.activePage === page ? state : { activePage: page })),
+}));
+
+export function getTabPageIndex(page: TabPageId): number {
+	return TAB_PAGE_ORDER.indexOf(page);
+}

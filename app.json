@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Balance Tracking",
+    "name": "Balancio",
     "slug": "balance-tracking",
-    "version": "1.0.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -10,7 +10,11 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.balance.tracking.app",
-      "googleServicesFile": "./GoogleService-Info.plist"
+      "appleTeamId": "BTY2W7HL42",
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "O Balancio usa o Face ID para entrar na sua conta."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -20,16 +24,11 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "package": "com.balance.tracking.app",
+      "versionCode": 14,
       "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
-      [
-        "onesignal-expo-plugin",
-        {
-          "mode": "development"
-        }
-      ],
       [
         "expo-dev-client",
         {
@@ -43,7 +42,8 @@
         "expo-build-properties",
         {
           "ios": {
-            "useFrameworks": "static"
+            "useFrameworks": "static",
+            "enableSceneSupport": true
           }
         }
       ],
@@ -65,7 +65,24 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 170
         }
-      ]
+      ],
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "O Balancio usa o Face ID para entrar na sua conta com segurança."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "O Balancio precisa do microfone para registrar gastos por áudio.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

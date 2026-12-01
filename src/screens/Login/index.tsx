@@ -1,37 +1,119 @@
-import { LockKeyhole, Mail } from "lucide-react-native";
+import { useNavigation } from "@react-navigation/native";
+import { useEffect, useState } from "react";
+import { Keyboard, Platform } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Box } from "@components/Box";
+import { Box, TouchableOpacityBox } from "@components/Box";
 import { BrandLogo } from "@components/BrandLogo";
-import { Button } from "@components/Button";
-import { FormField } from "@components/FormField";
-import { GlassSurface } from "@components/GlassSurface";
+import { Icon } from "@components/Icon";
 import { KeyboardCollapsible } from "@components/KeyboardCollapsible";
 import { KeyboardScreen } from "@components/KeyboardScreen";
+import { ProcessStatus } from "@components/ProcessStatus";
 import { ScreenBackground } from "@components/ScreenBackground";
 import { Text } from "@components/Text";
+import { useLogin } from "@hooks/useLogin";
+import type { TAuthStackNavigationProp } from "@routes/types";
+import { theme } from "@theme/theme";
+
+import { LoginFooter } from "./components/LoginFooter";
+import { LoginForm } from "./components/LoginForm";
 
 const INTRO_MAX_WIDTH = 370;
-const CARD_SHADOW_OFFSET = { width: 0, height: 12 };
-const CARD_SHADOW_OPACITY = 0.14;
-const CARD_SHADOW_RADIUS = 24;
+const HEADER_ACTION_SIZE = theme.spacing.s40;
+const ICON_STROKE = 2;
+const KEYBOARD_SHOW_EVENT =
+	Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+const KEYBOARD_HIDE_EVENT =
+	Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
 
-export function LoginScreen() {
+export function Login() {
+	const navigation = useNavigation<TAuthStackNavigationProp>();
+	const insets = useSafeAreaInsets();
+	const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+	const {
+		email,
+		password,
+		isSubmitting,
+		errorMessage,
+		canSubmit,
+		isBiometricReady,
+		isBiometricEnabled,
+		showLoginForm,
+		setEmail,
+		setPassword,
+		submit,
+		performBiometricLogin,
+	} = useLogin();
+
+	useEffect(() => {
+		const showSubscription = Keyboard.addListener(KEYBOARD_SHOW_EVENT, () => {
+			setIsKeyboardVisible(true);
+		});
+		const hideSubscription = Keyboard.addListener(KEYBOARD_HIDE_EVENT, () => {
+			setIsKeyboardVisible(false);
+		});
+
+		return () => {
+			showSubscription.remove();
+			hideSubscription.remove();
+		};
+	}, []);
+
+	if (isSubmitting || !isBiometricReady || !showLoginForm) {
+		return (
+			<ScreenBackground>
+				<ProcessStatus variant="dark" />
+			</ScreenBackground>
+		);
+	}
+
 	return (
 		<ScreenBackground>
+			<Box
+				alignItems="flex-end"
+				paddingHorizontal="s20"
+				style={{ paddingTop: Math.max(insets.top, theme.spacing.s8) }}
+			>
+				<TouchableOpacityBox
+					accessibilityLabel="Opções de desenvolvedor"
+					accessibilityRole="button"
+					alignItems="center"
+					backgroundColor="whiteSubtle"
+					borderRadius="s50"
+					height={HEADER_ACTION_SIZE}
+					justifyContent="center"
+					onPress={() => navigation.navigate("developerOptions")}
+					width={HEADER_ACTION_SIZE}
+				>
+					<Icon
+						color="white"
+						icon="Settings"
+						size={20}
+						strokeWidth={ICON_STROKE}
+					/>
+				</TouchableOpacityBox>
+			</Box>
 			<KeyboardScreen
 				testID="signin-keyboard-screen"
 				footer={
-					<Box gap="s12" paddingHorizontal="s24" paddingTop="s16">
-						<Button title="Entrar" />
-						<Button title="Criar conta" variant="createAccount" />
-					</Box>
+					<LoginFooter
+						canSubmit={canSubmit}
+						isBiometricEnabled={isBiometricEnabled}
+						isKeyboardVisible={isKeyboardVisible}
+						isSubmitting={isSubmitting}
+						onBiometricLogin={() => {
+							void performBiometricLogin();
+						}}
+						onCreateAccount={() => navigation.navigate("createAccount")}
+						onSubmit={submit}
+					/>
 				}
 			>
 				<Box
 					flex={1}
 					justifyContent="center"
 					paddingHorizontal="s24"
-					paddingTop="s32"
+					paddingTop="s16"
 				>
 					<KeyboardCollapsible>
 						<Box gap="s20" paddingBottom="s20">
@@ -39,7 +121,7 @@ export function LoginScreen() {
 								<BrandLogo />
 								<Box flex={1}>
 									<Text color="white" fontWeight="bold" preset="headline_24/32">
-										Balance Tracking
+										Balancio
 									</Text>
 								</Box>
 							</Box>
@@ -60,34 +142,13 @@ export function LoginScreen() {
 						</Box>
 					</KeyboardCollapsible>
 
-					<GlassSurface
-						borderRadius="s24"
-						gap="s14"
-						padding="s20"
-						shadowColor="black"
-						shadowOffset={CARD_SHADOW_OFFSET}
-						shadowOpacity={CARD_SHADOW_OPACITY}
-						shadowRadius={CARD_SHADOW_RADIUS}
-					>
-						<FormField
-							label="Email"
-							autoCapitalize="none"
-							autoComplete="email"
-							icon={Mail}
-							keyboardType="email-address"
-							placeholder="Digite seu email"
-							textContentType="emailAddress"
-						/>
-						<FormField
-							label="Senha"
-							autoCapitalize="none"
-							autoComplete="current-password"
-							icon={LockKeyhole}
-							placeholder="********"
-							secureTextEntry
-							textContentType="password"
-						/>
-					</GlassSurface>
+					<LoginForm
+						email={email}
+						errorMessage={errorMessage}
+						onChangeEmail={setEmail}
+						onChangePassword={setPassword}
+						password={password}
+					/>
 				</Box>
 			</KeyboardScreen>
 		</ScreenBackground>

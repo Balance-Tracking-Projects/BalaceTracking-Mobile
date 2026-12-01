@@ -13,7 +13,7 @@ import {
 	SafeAreaViewProps,
 } from "react-native-safe-area-context";
 
-import { createBoxComponent } from "@components/Box";
+import { Box, createBoxComponent } from "@components/Box";
 import { theme, Theme } from "@theme/theme";
 
 const GRADIENT_COLORS = [theme.colors.midnight, theme.colors.navy] as const;
@@ -29,7 +29,25 @@ const SafeAreaBox = createBoxComponent<SafeAreaViewProps>(SafeAreaView);
 
 const SAFE_AREA_EDGES: SafeAreaViewProps["edges"] = ["top", "left", "right"];
 
-export function ScreenBackground({ children }: PropsWithChildren) {
+type ScreenBackgroundProps = PropsWithChildren<{
+	variant?: "dark" | "light";
+}>;
+
+export function ScreenBackground({
+	children,
+	variant = "dark",
+}: ScreenBackgroundProps) {
+	if (variant === "light") {
+		return (
+			<Box backgroundColor="background_screen" flex={1}>
+				<StatusBar style="dark" />
+				<SafeAreaBox edges={SAFE_AREA_EDGES} flex={1}>
+					{children}
+				</SafeAreaBox>
+			</Box>
+		);
+	}
+
 	return (
 		<GradientBox
 			colors={GRADIENT_COLORS}
