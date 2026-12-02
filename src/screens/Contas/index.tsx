@@ -1,6 +1,6 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Alert,
 	Keyboard,
@@ -46,7 +46,7 @@ type ContaRowProps = {
 	onPress: (item: ContaListItem) => void;
 };
 
-function ContaTodayRow({
+const ContaTodayRow = memo(function ContaTodayRow({
 	item,
 	formatCurrency,
 	onPay,
@@ -127,7 +127,7 @@ function ContaTodayRow({
 			)}
 		</TouchableOpacityBox>
 	);
-}
+});
 
 function StatusIcon({ status }: { status?: ContaListItem["status"] }) {
 	if (status === "COMPLETED") {
@@ -184,7 +184,7 @@ type AllContasRowProps = {
 	onLayout?: (event: LayoutChangeEvent) => void;
 };
 
-function AllContasRow({
+const AllContasRow = memo(function AllContasRow({
 	item,
 	formatCurrency,
 	hideValues,
@@ -251,7 +251,7 @@ function AllContasRow({
 			) : null}
 		</>
 	);
-}
+});
 
 function useKeyboardBottomInset(enabled: boolean): number {
 	const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -382,7 +382,7 @@ type ContasSummaryCardProps = {
 	formatCurrency: (value?: number) => string;
 };
 
-function ContasSummaryCard({
+const ContasSummaryCard = memo(function ContasSummaryCard({
 	summary,
 	hideValues,
 	formatCurrency,
@@ -475,7 +475,7 @@ function ContasSummaryCard({
 			</Box>
 		</Box>
 	);
-}
+});
 
 type ContasTableCardProps = {
 	title: string;
@@ -490,7 +490,7 @@ type ContasTableCardProps = {
 	emptyLabel: string;
 };
 
-function ContasTableCard({
+const ContasTableCard = memo(function ContasTableCard({
 	title,
 	fixedItems,
 	variableItems,
@@ -661,7 +661,7 @@ function ContasTableCard({
 			)}
 		</Box>
 	);
-}
+});
 
 export function Contas() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
@@ -750,22 +750,40 @@ export function Contas() {
 		};
 	}, [highlightRequestId, highlightTargetId]);
 
-	const openCreate = () => {
+	const openCreate = useCallback(() => {
 		navigation.navigate("createConta");
-	};
+	}, [navigation]);
 
-	const openEdit = (item: ContaListItem) => {
-		navigation.navigate("editConta", { id: item.id });
-	};
+	const openEdit = useCallback(
+		(item: ContaListItem) => {
+			navigation.navigate("editConta", { id: item.id });
+		},
+		[navigation],
+	);
 
-	const openRegister = (item: ContaListItem) => {
+	const openRegister = useCallback((item: ContaListItem) => {
 		setRegisterDigits("");
 		setRegisterTarget(item);
-	};
+	}, []);
 
-	const handlePay = (item: ContaListItem) => {
-		void completeOne(item.id, item.amount).catch(() => undefined);
-	};
+	const handlePay = useCallback(
+		(item: ContaListItem) => {
+			void completeOne(item.id, item.amount).catch(() => undefined);
+		},
+		[completeOne],
+	);
+
+	const handleRowLayout = useCallback((id: string, y: number) => {
+		rowOffsetRef.current[id] = y;
+	}, []);
+
+	const toggleHideValues = useCallback(() => {
+		setHideValues((current) => !current);
+	}, []);
+
+	const toggleHideIncomeValues = useCallback(() => {
+		setHideIncomeValues((current) => !current);
+	}, []);
 
 	const handleRegisterConfirm = async () => {
 		if (!registerTarget) {
@@ -933,12 +951,8 @@ export function Contas() {
 								hideValues={hideValues}
 								highlightedId={highlightedId}
 								onPress={openEdit}
-								onRowLayout={(id, y) => {
-									rowOffsetRef.current[id] = y;
-								}}
-								onToggleHideValues={() =>
-									setHideValues((current) => !current)
-								}
+								onRowLayout={handleRowLayout}
+								onToggleHideValues={toggleHideValues}
 								title="TODAS AS CONTAS"
 								variableItems={variableItems}
 							/>
@@ -951,12 +965,8 @@ export function Contas() {
 									hideValues={hideIncomeValues}
 									highlightedId={highlightedId}
 									onPress={openEdit}
-									onRowLayout={(id, y) => {
-										rowOffsetRef.current[id] = y;
-									}}
-									onToggleHideValues={() =>
-										setHideIncomeValues((current) => !current)
-									}
+									onRowLayout={handleRowLayout}
+									onToggleHideValues={toggleHideIncomeValues}
 									title="ENTRADAS RECORRENTES"
 									variableItems={incomeVariableItems}
 								/>

@@ -1,5 +1,5 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type LayoutChangeEvent } from "react-native";
 
 import { Box, InputBox, TouchableOpacityBox } from "@components/Box";
@@ -85,7 +85,7 @@ function entryMatchesHighlight(
 	return false;
 }
 
-export function RecentEntriesSection({
+export const RecentEntriesSection = memo(function RecentEntriesSection({
 	entries,
 	categories,
 	formatCurrency,
@@ -574,4 +574,4 @@ export function RecentEntriesSection({
 			/>
 		</>
 	);
-}
+});

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { memo, useEffect } from "react";
 import { useWindowDimensions } from "react-native";
 import {
 	setAudioModeAsync,
@@ -39,7 +39,7 @@ function formatPlaybackTime(seconds: number): string {
 	return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`;
 }
 
-export function ChatAudioBubble({
+export const ChatAudioBubble = memo(function ChatAudioBubble({
 	messageId,
 	audioUri,
 	durationLabel,
@@ -202,4 +202,4 @@ export function ChatAudioBubble({
 			</Box>
 		</Box>
 	);
-}
+});

@@ -229,8 +229,13 @@ export function EntrySummary() {
 		const nextTitle = title.trim();
 		const nextDescription = description.trim();
 
-		if (!nextTitle || nextPrice <= 0) {
-			setErrorMessage("Informe título e valor para salvar.");
+		if (!nextTitle) {
+			setErrorMessage("Informe o título para salvar.");
+			return;
+		}
+
+		if (!Number.isFinite(nextPrice) || nextPrice < 0) {
+			setErrorMessage("Informe um valor válido para salvar.");
 			return;
 		}
 
@@ -440,10 +445,10 @@ export function EntrySummary() {
 						label="VALOR (R$)"
 						onChangeText={
 							canEdit
-								? (value) => setPriceDigits(extractCurrencyDigits(value))
+								? (value) => setPriceDigits(extractCurrencyDigits(value) || "0")
 								: undefined
 						}
-						value={priceDigits ? formatCurrencyFromDigits(priceDigits) : ""}
+						value={formatCurrencyFromDigits(priceDigits || "0")}
 					/>
 
 					<Box gap="s8">

@@ -3,5 +3,5 @@ export const EnvConfig = {
   SECONDARY_COLOR: "#72A694",
   BASE_URL: "https://proper-jawfish-credible.ngrok-free.app/",
   IS_FIREBASE_ENABLED: true,
-  APP_VERSION: "1.1.2",
+  APP_VERSION: "1.2.5",
 };

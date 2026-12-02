@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useFocusEffect } from "@react-navigation/native";
+import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import {
+	Alert,
+	BackHandler,
 	type NativeScrollEvent,
 	type NativeSyntheticEvent,
 	ScrollView,
@@ -30,7 +33,13 @@ function FinancesTab() {
 	return <Finances embedded />;
 }
 
-const PAGES = [Chat, Home, Contas, FinancesTab, User] as const;
+const PAGE_COMPONENTS: Record<TabPageId, ComponentType> = {
+	chat: Chat,
+	gastos: Home,
+	contas: Contas,
+	financas: FinancesTab,
+	user: User,
+};
 const TAB_BAR_ANIMATION_MS = 280;
 const TAB_BAR_HIDDEN_TRANSLATE_Y = theme.spacing.s100;
 
@@ -39,12 +48,26 @@ export function AppPager() {
 	const pagerRef = useRef<ScrollView>(null);
 	const activePage = tabPageStore((state) => state.activePage);
 	const requestId = tabPageStore((state) => state.requestId);
+	const [mountedPages, setMountedPages] = useState<Set<TabPageId>>(
+		() => new Set([tabPageStore.getState().activePage]),
+	);
 	const isSyncingFromTabRef = useRef(false);
 	const seenRequestIdRef = useRef(requestId);
 	const didInitialScrollRef = useRef(false);
 	const tabBarTranslateY = useSharedValue(
 		activePage === "chat" ? TAB_BAR_HIDDEN_TRANSLATE_Y : 0,
 	);
+
+	useEffect(() => {
+		setMountedPages((current) => {
+			if (current.has(activePage)) {
+				return current;
+			}
+			const next = new Set(current);
+			next.add(activePage);
+			return next;
+		});
+	}, [activePage]);
 
 	const scrollToPage = useCallback(
 		(page: TabPageId, animated: boolean) => {
@@ -108,6 +131,41 @@ export function AppPager() {
 		[windowWidth],
 	);
 
+	useFocusEffect(
+		useCallback(() => {
+			const subscription = BackHandler.addEventListener(
+				"hardwareBackPress",
+				() => {
+					const currentPage = tabPageStore.getState().activePage;
+
+					if (currentPage === "chat") {
+						tabPageStore.getState().requestPage("gastos");
+						return true;
+					}
+
+					if (currentPage === "gastos") {
+						Alert.alert("Sair do aplicativo", "Deseja sair do Balancio?", [
+							{ text: "Cancelar", style: "cancel" },
+							{
+								text: "Sair",
+								onPress: () => {
+									BackHandler.exitApp();
+								},
+							},
+						]);
+						return true;
+					}
+
+					return false;
+				},
+			);
+
+			return () => {
+				subscription.remove();
+			};
+		}, []),
+	);
+
 	return (
 		<Box flex={1}>
 			<ScrollView
@@ -131,11 +189,14 @@ export function AppPager() {
 				showsHorizontalScrollIndicator={false}
 				style={{ flex: 1 }}
 			>
-				{PAGES.map((Page) => (
-					<Box flex={1} key={Page.name} style={{ width: windowWidth }}>
-						<Page />
-					</Box>
-				))}
+				{TAB_PAGE_ORDER.map((pageId) => {
+					const Page = PAGE_COMPONENTS[pageId];
+					return (
+						<Box flex={1} key={pageId} style={{ width: windowWidth }}>
+							{mountedPages.has(pageId) ? <Page /> : null}
+						</Box>
+					);
+				})}
 			</ScrollView>
 			<Animated.View
 				pointerEvents={activePage === "chat" ? "none" : "box-none"}

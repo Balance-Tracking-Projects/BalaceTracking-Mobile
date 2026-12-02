@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { PieChart } from "react-native-gifted-charts";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
@@ -55,7 +55,7 @@ function formatPercentage(value: number, total: number): string {
 	return `${formatted}%`;
 }
 
-export function CategoryPieSection({
+export const CategoryPieSection = memo(function CategoryPieSection({
 	categories,
 	formatCurrency,
 	onAddCategory,
@@ -241,4 +241,4 @@ export function CategoryPieSection({
 			)}
 		</Box>
 	);
-}
+});

@@ -731,32 +731,40 @@ function parseCategoryRank(value: unknown): CategoryRank | undefined {
 	}
 
 	const name =
+		asString(value.category) ??
 		asString(value.name) ??
 		asString(value.tag) ??
-		asString(value.category) ??
 		asString(value.title) ??
 		(Array.isArray(value.tags) && typeof value.tags[0] === "string"
 			? value.tags[0]
 			: undefined);
+	if (!name) {
+		return undefined;
+	}
+
 	const total =
 		asNumber(value.total) ??
 		asNumber(value.amount) ??
 		asNumber(value.price) ??
 		asNumber(value.value);
 
-	const nestedItems = ["items", "costs", "transactions", "top", "entries"]
+	const nestedItems = ["transactions", "items", "costs", "top", "entries"]
 		.map((key) => value[key])
 		.find((entry) => Array.isArray(entry));
 	const parsedItems = (Array.isArray(nestedItems) ? nestedItems : [])
 		.map(parseMonthlyCostItem)
-		.filter((item): item is MonthlyCostItem => Boolean(item));
+		.filter((item): item is MonthlyCostItem => item !== undefined && item.type !== "INCOME")
+		.map((item) => ({
+			...item,
+			tags: item.tags.length > 0 ? item.tags : [name],
+		}));
 	const items = [...parsedItems]
 		.sort((left, right) => right.price - left.price)
 		.slice(0, 3);
 	const resolvedTotal =
 		total ?? parsedItems.reduce((sum, item) => sum + item.price, 0);
 
-	if (!name || (total === undefined && items.length === 0)) {
+	if (total === undefined && items.length === 0) {
 		return undefined;
 	}
 
@@ -764,16 +772,17 @@ function parseCategoryRank(value: unknown): CategoryRank | undefined {
 }
 
 function parseCategoryRanks(payload: unknown): CategoryRank[] {
-	const rows = extractMonthlyCostArray(payload);
-	const parsed = rows
+	const rows =
+		isRecord(payload) &&
+		isRecord(payload.content) &&
+		Array.isArray(payload.content.categories)
+			? payload.content.categories
+			: extractMonthlyCostArray(payload);
+
+	return rows
 		.map(parseCategoryRank)
-		.filter((item): item is CategoryRank => Boolean(item));
-
-	if (parsed.length > 0) {
-		return parsed.sort((left, right) => right.total - left.total);
-	}
-
-	return [];
+		.filter((item): item is CategoryRank => Boolean(item))
+		.sort((left, right) => right.total - left.total);
 }
 
 /** GET /transactions/monthly/rank?month=&year= */
@@ -789,6 +798,7 @@ export async function listMonthlyRank(
 			params: { month: safeMonth, year: safeYear },
 			headers: {
 				Accept: "application/json",
+				"Cache-Control": "no-cache",
 			},
 			timeout: COST_TIMEOUT_MS,
 		});

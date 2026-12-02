@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
@@ -26,7 +26,7 @@ function dayFromDate(value?: string): number | null {
 	return date ? date.getDate() : null;
 }
 
-export function MonthCalendarSection({
+export const MonthCalendarSection = memo(function MonthCalendarSection({
 	month,
 	year,
 	items,
@@ -34,8 +34,6 @@ export function MonthCalendarSection({
 	onSelectDay,
 }: MonthCalendarSectionProps) {
 	const [isHidden, setIsHidden] = useState(false);
-	const daysInMonth = new Date(year, month, 0).getDate();
-	const leadingEmpty = new Date(year, month - 1, 1).getDay();
 
 	const dayKinds = useMemo(() => {
 		const map = new Map<number, { expense: boolean; income: boolean }>();
@@ -58,10 +56,14 @@ export function MonthCalendarSection({
 		return map;
 	}, [items]);
 
-	const cells = [
-		...Array.from({ length: leadingEmpty }, () => null),
-		...Array.from({ length: daysInMonth }, (_, index) => index + 1),
-	];
+	const cells = useMemo(() => {
+		const daysInMonth = new Date(year, month, 0).getDate();
+		const leadingEmpty = new Date(year, month - 1, 1).getDay();
+		return [
+			...Array.from({ length: leadingEmpty }, () => null),
+			...Array.from({ length: daysInMonth }, (_, index) => index + 1),
+		];
+	}, [month, year]);
 
 	return (
 		<Box
@@ -217,4 +219,4 @@ export function MonthCalendarSection({
 			)}
 		</Box>
 	);
-}
+});

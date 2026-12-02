@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 import { Box } from "@components/Box";
 import { Text } from "@components/Text";
 import type { AnnualMonthSpend } from "@domain/chat";
@@ -8,7 +10,7 @@ type YearMonthsSectionProps = {
 	formatCurrency: (value: number) => string;
 };
 
-export function YearMonthsSection({
+export const YearMonthsSection = memo(function YearMonthsSection({
 	months,
 	formatCurrency,
 }: YearMonthsSectionProps) {
@@ -57,4 +59,4 @@ export function YearMonthsSection({
 			)}
 		</Box>
 	);
-}
+});

@@ -7,6 +7,10 @@ import type {
 } from "@domain/chat";
 import { chatService } from "@services/chat.service";
 import { userService } from "@services/user.service";
+import {
+	formatBrlCurrency,
+	SHORT_MONTH_FORMATTER,
+} from "@utils/formatters";
 
 export type CostPeriodMode = "month" | "year";
 
@@ -17,10 +21,7 @@ export type CostCategorySummary = {
 };
 
 function formatCurrency(value: number): string {
-	return new Intl.NumberFormat("pt-BR", {
-		style: "currency",
-		currency: "BRL",
-	}).format(value);
+	return formatBrlCurrency(value);
 }
 
 function formatPeriodLabel(month: number, year: number, mode: CostPeriodMode): string {
@@ -29,9 +30,7 @@ function formatPeriodLabel(month: number, year: number, mode: CostPeriodMode): s
 	}
 
 	const date = new Date(year, month - 1, 1);
-	const monthLabel = new Intl.DateTimeFormat("pt-BR", { month: "short" })
-		.format(date)
-		.replace(".", "");
+	const monthLabel = SHORT_MONTH_FORMATTER.format(date).replace(".", "");
 	const capitalized =
 		monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1);
 
@@ -42,6 +41,9 @@ function buildCategorySummaries(items: MonthlyCostItem[]): CostCategorySummary[]
 	const byCategory = new Map<string, MonthlyCostItem[]>();
 
 	for (const item of items) {
+		if (item.type === "INCOME" || item.status !== "COMPLETED") {
+			continue;
+		}
 		const name = item.tags[0]?.trim() || "Outros";
 		const current = byCategory.get(name) ?? [];
 		current.push(item);
@@ -74,8 +76,8 @@ export function useCosts() {
 	const [monthlyTotalPlannedExpense, setMonthlyTotalPlannedExpense] = useState<
 		number | undefined
 	>();
-	const [rankCategories, setRankCategories] = useState<CostCategorySummary[] | null>(
-		null,
+	const [rankCategories, setRankCategories] = useState<CostCategorySummary[]>(
+		[],
 	);
 	const [annualMetrics, setAnnualMetrics] = useState<AnnualExpenseMetrics | null>(
 		null,
@@ -102,47 +104,30 @@ export function useCosts() {
 			setMonthlyTotalExpense(undefined);
 			setMonthlyTotalIncome(undefined);
 			setMonthlyTotalPlannedExpense(undefined);
-			setRankCategories(null);
+			setRankCategories([]);
 			setAnnualMetrics(null);
 			setPeriodBudget(undefined);
 		}
 		setErrorMessage(null);
 
 		try {
-			const result =
-				targetMode === "year"
-					? await chatService.listCostsByYear(targetYear)
-					: await chatService.listCostsByMonth(targetMonth, targetYear);
-
-			let nextRank: CostCategorySummary[] | null = null;
+			let result: Awaited<ReturnType<typeof chatService.listCostsByMonth>>;
+			let nextRank: CostCategorySummary[] = [];
 			let nextBudget: number | undefined;
 
 			if (targetMode === "month") {
-				const [rankResult, budgetResult] = await Promise.allSettled([
+				const [monthlyResult, rankResult, budgetResult] = await Promise.allSettled([
+					chatService.listCostsByMonth(targetMonth, targetYear),
 					chatService.listMonthlyRank(targetMonth, targetYear),
 					userService.getBudget(targetMonth, targetYear),
 				]);
 
-				if (
-					rankResult.status === "fulfilled" &&
-					rankResult.value.length > 0
-				) {
-					const localByCategory = buildCategorySummaries(result.items);
-					nextRank = rankResult.value.map((category) => {
-						const localItems =
-							localByCategory.find((entry) => entry.name === category.name)
-								?.items ?? [];
-
-						return {
-							name: category.name,
-							total: category.total,
-							items: (category.items.length > 0
-								? category.items
-								: localItems
-							).slice(0, 3),
-						};
-					});
+				if (monthlyResult.status === "rejected") {
+					throw monthlyResult.reason;
 				}
+
+				result = monthlyResult.value;
+				nextRank = rankResult.status === "fulfilled" ? rankResult.value : [];
 
 				if (
 					budgetResult.status === "fulfilled" &&
@@ -151,6 +136,9 @@ export function useCosts() {
 				) {
 					nextBudget = budgetResult.value.budget;
 				}
+			} else {
+				result = await chatService.listCostsByYear(targetYear);
+				nextRank = result.categories ?? result.annual?.categories ?? [];
 			}
 
 			if (requestId !== loadRequestIdRef.current) {
@@ -168,11 +156,7 @@ export function useCosts() {
 				targetMode === "month" ? result.totalPlannedExpense : undefined,
 			);
 			setAnnualMetrics(targetMode === "year" ? result.annual ?? null : null);
-			setRankCategories(
-				targetMode === "year" && result.categories && result.categories.length > 0
-					? result.categories
-					: nextRank,
-			);
+			setRankCategories(nextRank);
 			setPeriodBudget(nextBudget);
 			setIsLoading(false);
 		} catch (error) {
@@ -276,7 +260,7 @@ export function useCosts() {
 			)
 			.reduce((sum, item) => sum + item.price, 0);
 
-		if (spent > 0 || !rankCategories || rankCategories.length === 0) {
+		if (spent > 0 || rankCategories.length === 0) {
 			return spent;
 		}
 
@@ -293,8 +277,11 @@ export function useCosts() {
 		: undefined;
 
 	const categories = useMemo(
-		() => rankCategories ?? buildCategorySummaries(items),
-		[items, rankCategories],
+		() =>
+			mode === "year"
+				? annualMetrics?.categories ?? rankCategories
+				: buildCategorySummaries(items),
+		[annualMetrics, items, mode, rankCategories],
 	);
 
 	const totalPlannedExpense = useMemo(() => {
@@ -335,6 +322,7 @@ export function useCosts() {
 		goToNextPeriod,
 		items,
 		categories,
+		rankCategories,
 		annualMonths: mode === "year" ? annualMetrics?.months ?? [] : [],
 		monthlyAverageLabel:
 			mode === "year" && annualMetrics && annualMetrics.monthlyAverage > 0

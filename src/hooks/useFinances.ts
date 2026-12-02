@@ -17,6 +17,7 @@ import {
 	extractCurrencyDigits,
 	formatCurrencyFromDigits,
 } from "@utils/currencyInput";
+import { formatBrlCurrency } from "@utils/formatters";
 import {
 	acknowledgeMonthClosing,
 	getCurrentYearMonth,
@@ -29,10 +30,7 @@ function formatCurrency(value?: number): string {
 		return "—";
 	}
 
-	return new Intl.NumberFormat("pt-BR", {
-		style: "currency",
-		currency: "BRL",
-	}).format(value);
+	return formatBrlCurrency(value);
 }
 
 function formatCompactCurrency(value: number): string {
@@ -189,6 +187,15 @@ export function useFinances() {
 	const setDraft = useCallback((value: string) => {
 		setDraftDigits(extractCurrencyDigits(value));
 	}, []);
+
+	const estimatedBalance = summary.balance + summary.monthlySurplus;
+
+	const applyEstimatedBalance = useCallback(() => {
+		if (editingField !== "balance" || estimatedBalance <= 0) {
+			return;
+		}
+		setDraftDigits(String(Math.round(estimatedBalance * 100)));
+	}, [editingField, estimatedBalance]);
 
 	const saveEdit = useCallback(async () => {
 		if (!editingField || isSaving) {
@@ -402,11 +409,13 @@ export function useFinances() {
 		surplusPositive: summary.monthlySurplus >= 0,
 		variableExpensesCount: summary.variableExpensesCount,
 		hasEstimatedVariableExpenses: summary.monthlyEstimatedVariableExpenses > 0,
+		estimatedBalance,
 		editingField,
 		draftDisplay,
 		openEdit,
 		closeEdit,
 		setDraft,
+		applyEstimatedBalance,
 		saveEdit,
 		showMonthClosingNotification,
 		isMonthClosingModalOpen,

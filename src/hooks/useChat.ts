@@ -7,7 +7,6 @@ import {
 	requestRecordingPermissionsAsync,
 	setAudioModeAsync,
 	useAudioRecorder,
-	useAudioRecorderState,
 } from "expo-audio";
 
 import type {
@@ -144,7 +143,6 @@ export function useChat() {
 		...RecordingPresets.HIGH_QUALITY,
 		directory: "document",
 	});
-	const recorderState = useAudioRecorderState(recorder);
 
 	const messages = chatMessagesStore((state) => state.messages);
 	const setMessages = chatMessagesStore((state) => state.setMessages);
@@ -349,7 +347,8 @@ export function useChat() {
 		if (
 			!text ||
 			isSubmitting ||
-			recorderState.isRecording ||
+			isRecordingSessionRef.current ||
+			recorder.isRecording ||
 			pendingAudio
 		) {
 			return;
@@ -407,7 +406,7 @@ export function useChat() {
 		draft,
 		isSubmitting,
 		pendingAudio,
-		recorderState.isRecording,
+		recorder,
 		refreshSuggestions,
 		setMessages,
 	]);
@@ -420,7 +419,7 @@ export function useChat() {
 		if (
 			isSubmitting ||
 			isRecordingSessionRef.current ||
-			recorderState.isRecording ||
+			recorder.isRecording ||
 			isRecordingUi ||
 			pendingAudio
 		) {
@@ -503,7 +502,6 @@ export function useChat() {
 		pendingAudio,
 		playRecordStartBeep,
 		recorder,
-		recorderState.isRecording,
 	]);
 
 	const stopRecording = useCallback(async () => {
@@ -511,7 +509,7 @@ export function useChat() {
 			return;
 		}
 
-		if (!isRecordingSessionRef.current && !recorderState.isRecording) {
+		if (!isRecordingSessionRef.current && !recorder.isRecording) {
 			stopAfterStartRef.current = true;
 			setIsRecordingUi(false);
 			return;
@@ -519,7 +517,7 @@ export function useChat() {
 
 		setErrorMessage(null);
 
-		const durationMillis = recorderState.durationMillis;
+		const durationMillis = recorder.getStatus().durationMillis ?? 0;
 
 		try {
 			await recorder.stop();
@@ -546,7 +544,7 @@ export function useChat() {
 				playsInSilentMode: true,
 			}).catch(() => undefined);
 		}
-	}, [isSubmitting, recorder, recorderState.durationMillis, recorderState.isRecording]);
+	}, [isSubmitting, recorder]);
 
 	const discardPendingAudio = useCallback(() => {
 		setPendingAudio(null);
@@ -554,7 +552,7 @@ export function useChat() {
 	}, []);
 
 	const cancelRecording = useCallback(async () => {
-		if (!isRecordingSessionRef.current && !recorderState.isRecording) {
+		if (!isRecordingSessionRef.current && !recorder.isRecording) {
 			cancelAfterStartRef.current = true;
 			setIsRecordingUi(false);
 			setPendingAudio(null);
@@ -577,10 +575,15 @@ export function useChat() {
 				playsInSilentMode: true,
 			}).catch(() => undefined);
 		}
-	}, [recorder, recorderState.isRecording]);
+	}, [recorder]);
 
 	const sendPendingAudio = useCallback(async () => {
-		if (!pendingAudio || isSubmitting || recorderState.isRecording) {
+		if (
+			!pendingAudio ||
+			isSubmitting ||
+			isRecordingSessionRef.current ||
+			recorder.isRecording
+		) {
 			return;
 		}
 
@@ -648,19 +651,19 @@ export function useChat() {
 		appendMessage,
 		isSubmitting,
 		pendingAudio,
-		recorderState.isRecording,
+		recorder,
 		refreshSuggestions,
 		setMessages,
 	]);
 
 	const toggleRecording = useCallback(async () => {
-		if (recorderState.isRecording) {
+		if (isRecordingSessionRef.current || recorder.isRecording) {
 			await stopRecording();
 			return;
 		}
 
 		await startRecording();
-	}, [recorderState.isRecording, startRecording, stopRecording]);
+	}, [recorder, startRecording, stopRecording]);
 
 	return {
 		draft,
@@ -672,8 +675,7 @@ export function useChat() {
 		isLoadingHistory,
 		isRefreshingHistory,
 		hasMoreHistory,
-		isRecording: isRecordingUi || recorderState.isRecording,
-		recordingDurationMillis: recorderState.durationMillis,
+		isRecording: isRecordingUi,
 		errorMessage,
 		sendTextMessage,
 		startRecording,

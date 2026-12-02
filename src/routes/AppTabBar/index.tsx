@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -25,7 +26,7 @@ const $shadowStyle = {
 	elevation: 12,
 };
 
-export function AppTabBar() {
+export const AppTabBar = memo(function AppTabBar() {
 	const { bottom } = useSafeAreaInsets();
 	const { width: windowWidth } = useWindowDimensions();
 	const tabBarWidth = Math.round(windowWidth * TAB_BAR_WIDTH_RATIO);
@@ -82,4 +83,4 @@ export function AppTabBar() {
 			</Box>
 		</Box>
 	);
-}
+});

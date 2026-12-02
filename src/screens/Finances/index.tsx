@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,8 +23,8 @@ import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
 import type {
   CustomerGoal,
+  FinancialProjectionMonth,
   GoalStatus,
-  ProjectionRecurringItem,
 } from "@domain/finances";
 import { useFinances } from "@hooks/useFinances";
 import type { TAppStackNavigationProp } from "@routes/types";
@@ -116,23 +121,486 @@ function formatReferenceMonth(referenceMonth: string): string {
   return formatMonthTitle(Number(match[1]), Number(match[2]));
 }
 
-function formatProjectionItemDetail(
-  item: ProjectionRecurringItem,
-  formatCurrency: (value?: number) => string,
+function formatProjectionCountSummary(
+  incomesCount: number,
+  expensesCount: number,
 ): string {
-  if (item.amountType === "VARIABLE") {
-    return item.amount != null ? `~${formatCurrency(item.amount)}` : "Variável";
+  const parts: string[] = [];
+  if (incomesCount > 0) {
+    parts.push(`${incomesCount} entrada${incomesCount === 1 ? "" : "s"}`);
   }
-  return `dia ${item.dueDay}`;
+  if (expensesCount > 0) {
+    parts.push(`${expensesCount} conta${expensesCount === 1 ? "" : "s"}`);
+  }
+  return parts.join(" · ");
+}
+
+function parseIsoDateToLocalDate(iso?: string): Date {
+  if (iso) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+    if (match) {
+      return new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+        12,
+        0,
+        0,
+      );
+    }
+  }
+  return new Date();
+}
+
+function dateToIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 function todayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return dateToIsoDate(new Date());
 }
+
+type GoalCardProps = {
+  goal: CustomerGoal;
+  formatCurrency: (value?: number) => string;
+  onOpenSavedAmount: (goal: CustomerGoal) => void;
+  onEdit: (goal: CustomerGoal) => void;
+  onDelete: (goal: CustomerGoal) => void;
+};
+
+const GoalCard = memo(function GoalCard({
+  goal,
+  formatCurrency,
+  onOpenSavedAmount,
+  onEdit,
+  onDelete,
+}: GoalCardProps) {
+  const progress = Math.min(100, Math.max(0, goal.progressPercentage));
+  const badgeColor = statusColor(goal.status);
+  const goalMetrics = useMemo(
+    () =>
+      goal.status !== "ACHIEVED"
+        ? [
+            {
+              label: "Faltam",
+              value: formatCurrency(goal.remainingAmount),
+            },
+            ...(goal.requiredMonthlySaving !== undefined
+              ? [
+                  {
+                    label: "Guardar/mês",
+                    value: formatCurrency(goal.requiredMonthlySaving),
+                  },
+                ]
+              : []),
+            ...(goal.monthlySavingSharePercentage !== undefined
+              ? [
+                  {
+                    label: "Da sobra",
+                    value: `${goal.monthlySavingSharePercentage.toFixed(0)}%`,
+                  },
+                ]
+              : []),
+            ...(goal.estimatedCompletionMonth
+              ? [
+                  {
+                    label: "Previsão",
+                    value: formatReferenceMonth(goal.estimatedCompletionMonth),
+                  },
+                ]
+              : []),
+          ]
+        : [],
+    [
+      formatCurrency,
+      goal.estimatedCompletionMonth,
+      goal.monthlySavingSharePercentage,
+      goal.remainingAmount,
+      goal.requiredMonthlySaving,
+      goal.status,
+    ],
+  );
+  const goalMetricRows = useMemo(
+    () =>
+      [goalMetrics.slice(0, 2), goalMetrics.slice(2, 4)].filter(
+        (row) => row.length > 0,
+      ),
+    [goalMetrics],
+  );
+
+  return (
+    <Box
+      backgroundColor="surface"
+      borderRadius="s20"
+      gap="s12"
+      padding="s16"
+      style={{
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+      }}
+    >
+      <Box
+        alignItems="flex-start"
+        flexDirection="row"
+        justifyContent="space-between"
+        gap="s8"
+      >
+        <Box flex={1} gap="s4">
+          <Text color="textPrimary" fontWeight="bold" preset="body_14/20">
+            {goal.title}
+          </Text>
+          <Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+            até {formatGoalDate(goal.targetDate)}
+          </Text>
+        </Box>
+        <Box
+          backgroundColor={badgeColor}
+          borderRadius="s50"
+          paddingHorizontal="s10"
+          paddingVertical="s4"
+        >
+          <Text color="white" fontWeight="semibold" preset="body_12/14">
+            {statusLabel(goal.status)}
+          </Text>
+        </Box>
+      </Box>
+
+      <Box
+        backgroundColor="surfaceMuted"
+        borderRadius="s50"
+        height={theme.spacing.s8}
+        overflow="hidden"
+        width="100%"
+      >
+        <Box
+          backgroundColor="success"
+          height={theme.spacing.s8}
+          style={{ width: `${progress}%` }}
+        />
+      </Box>
+
+      <Box
+        alignItems="center"
+        flexDirection="row"
+        justifyContent="space-between"
+      >
+        <TouchableOpacityBox
+          accessibilityRole="button"
+          onPress={() => onOpenSavedAmount(goal)}
+        >
+          <Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+            Guardado: {formatCurrency(goal.savedAmount)}
+          </Text>
+        </TouchableOpacityBox>
+        <Text color="textPrimary" fontWeight="semibold" preset="body_12/14">
+          Meta: {formatCurrency(goal.targetAmount)}
+        </Text>
+      </Box>
+
+      {goalMetricRows.length > 0 ? (
+        <Box
+          backgroundColor="surfaceMuted"
+          borderRadius="s14"
+          gap="s10"
+          padding="s12"
+        >
+          {goalMetricRows.map((row, rowIndex) => (
+            <Box
+              flexDirection="row"
+              gap="s12"
+              key={`${goal.id}-metrics-row-${rowIndex}`}
+            >
+              {row.map((metric) => (
+                <Box
+                  flex={1}
+                  gap="s2"
+                  key={`${goal.id}-metric-${metric.label}`}
+                >
+                  <Text
+                    color="textSecondary"
+                    fontWeight="regular"
+                    preset="body_12/14"
+                  >
+                    {metric.label}
+                  </Text>
+                  <Text
+                    adjustsFontSizeToFit
+                    color="textPrimary"
+                    fontWeight="semibold"
+                    minimumFontScale={0.85}
+                    numberOfLines={1}
+                    preset="body_14/16"
+                  >
+                    {metric.value}
+                  </Text>
+                </Box>
+              ))}
+              {row.length === 1 ? <Box flex={1} /> : null}
+            </Box>
+          ))}
+        </Box>
+      ) : null}
+
+      <Box flexDirection="row" gap="s12" justifyContent="flex-end">
+        <TouchableOpacityBox
+          accessibilityLabel="Editar meta"
+          accessibilityRole="button"
+          onPress={() => onEdit(goal)}
+          padding="s4"
+        >
+          <Icon
+            color="textSecondary"
+            icon="SquarePen"
+            size={18}
+            strokeWidth={ICON_STROKE}
+          />
+        </TouchableOpacityBox>
+        <TouchableOpacityBox
+          accessibilityLabel="Excluir meta"
+          accessibilityRole="button"
+          onPress={() => onDelete(goal)}
+          padding="s4"
+        >
+          <Icon
+            color="error"
+            icon="Trash"
+            size={18}
+            strokeWidth={ICON_STROKE}
+          />
+        </TouchableOpacityBox>
+      </Box>
+    </Box>
+  );
+});
+
+type ProjectionMonthCardProps = {
+  monthItem: FinancialProjectionMonth;
+  monthKey: string;
+  isExpanded: boolean;
+  onToggle: (monthKey: string) => void;
+  formatCurrency: (value?: number) => string;
+  formatCompactCurrency: (value: number) => string;
+};
+
+const ProjectionMonthCard = memo(function ProjectionMonthCard({
+  monthItem,
+  monthKey,
+  isExpanded,
+  onToggle,
+  formatCurrency,
+  formatCompactCurrency,
+}: ProjectionMonthCardProps) {
+  const negative = monthItem.projectedBalance < 0;
+  const projectionEntries = useMemo(
+    () =>
+      [
+        ...monthItem.incomes.map((item) => ({
+          kind: "income" as const,
+          item,
+        })),
+        ...monthItem.expenses.map((item) => ({
+          kind: "expense" as const,
+          item,
+        })),
+      ].sort((a, b) => a.item.dueDay - b.item.dueDay),
+    [monthItem.expenses, monthItem.incomes],
+  );
+
+  return (
+    <Box
+      backgroundColor="surface"
+      borderRadius="s20"
+      gap="s10"
+      padding="s16"
+      style={{
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+      }}
+    >
+      <Box
+        alignItems="center"
+        flexDirection="row"
+        justifyContent="space-between"
+      >
+        <Box alignItems="center" flexDirection="row" gap="s8">
+          <Text color="textPrimary" fontWeight="bold" preset="body_14/20">
+            {formatMonthTitle(monthItem.year, monthItem.month)}
+          </Text>
+          {monthItem.currentMonth ? (
+            <Box
+              backgroundColor="success"
+              borderRadius="s50"
+              paddingHorizontal="s10"
+              paddingVertical="s4"
+            >
+              <Text color="white" fontWeight="semibold" preset="body_12/14">
+                Agora
+              </Text>
+            </Box>
+          ) : null}
+        </Box>
+        <Text
+          color={negative ? "error" : "textPrimary"}
+          fontWeight="bold"
+          preset="body_14/20"
+        >
+          {formatCompactCurrency(monthItem.projectedBalance)}
+        </Text>
+      </Box>
+
+      {!monthItem.currentMonth ? (
+        <Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+          +{formatCurrency(monthItem.totalIncome)} −{" "}
+          {formatCurrency(monthItem.totalExpenses)}
+        </Text>
+      ) : null}
+
+      {projectionEntries.length > 0 ? (
+        <>
+          <TouchableOpacityBox
+            accessibilityRole="button"
+            alignItems="center"
+            backgroundColor="surfaceMuted"
+            borderRadius="s12"
+            flexDirection="row"
+            justifyContent="space-between"
+            onPress={() => onToggle(monthKey)}
+            paddingHorizontal="s12"
+            paddingVertical="s8"
+          >
+            <Text
+              color="textSecondary"
+              fontWeight="medium"
+              preset="body_12/14"
+            >
+              {formatProjectionCountSummary(
+                monthItem.incomes.length,
+                monthItem.expenses.length,
+              )}
+            </Text>
+            <Box alignItems="center" flexDirection="row" gap="s4">
+              <Text color="primary" fontWeight="semibold" preset="body_12/14">
+                {isExpanded ? "Ocultar" : "Detalhes"}
+              </Text>
+              <Box
+                style={{
+                  transform: [{ rotate: isExpanded ? "180deg" : "0deg" }],
+                }}
+              >
+                <Icon
+                  color="primary"
+                  icon="ChevronDown"
+                  size={14}
+                  strokeWidth={ICON_STROKE}
+                />
+              </Box>
+            </Box>
+          </TouchableOpacityBox>
+
+          {isExpanded ? (
+            <Box
+              backgroundColor="surfaceMuted"
+              borderRadius="s14"
+              paddingHorizontal="s12"
+              paddingVertical="s4"
+            >
+              {projectionEntries.map(({ kind, item }, index) => {
+                const isIncome = kind === "income";
+                const hasAmount = item.amount != null;
+                const amountLabel =
+                  item.amountType === "VARIABLE"
+                    ? hasAmount
+                      ? `${isIncome ? "+~" : "~"}${formatCurrency(item.amount)}`
+                      : "Variável"
+                    : hasAmount
+                      ? `${isIncome ? "+" : ""}${formatCurrency(item.amount)}`
+                      : "—";
+
+                return (
+                  <Box key={`${kind}-${item.id}-${item.title}`}>
+                    {index > 0 ? (
+                      <Box
+                        style={{
+                          backgroundColor: theme.colors.border,
+                          height: StyleSheet.hairlineWidth,
+                        }}
+                      />
+                    ) : null}
+                    <Box
+                      alignItems="center"
+                      flexDirection="row"
+                      gap="s8"
+                      justifyContent="space-between"
+                      paddingVertical="s8"
+                    >
+                      <Box flex={1} gap="s2">
+                        <Text
+                          color="textPrimary"
+                          fontWeight="medium"
+                          numberOfLines={1}
+                          preset="body_12/14"
+                        >
+                          {item.title}
+                        </Text>
+                        <Text
+                          color="textSecondary"
+                          fontWeight="regular"
+                          preset="body_10/16"
+                        >
+                          {item.amountType === "VARIABLE"
+                            ? `dia ${item.dueDay} · variável`
+                            : `dia ${item.dueDay}`}
+                        </Text>
+                      </Box>
+                      <Text
+                        color={
+                          isIncome
+                            ? "success"
+                            : item.amountType === "FIXED"
+                              ? "textPrimary"
+                              : "textSecondary"
+                        }
+                        fontWeight={
+                          item.amountType === "FIXED"
+                            ? "semibold"
+                            : hasAmount
+                              ? "medium"
+                              : "regular"
+                        }
+                        preset="body_12/14"
+                      >
+                        {amountLabel}
+                      </Text>
+                    </Box>
+                  </Box>
+                );
+              })}
+            </Box>
+          ) : null}
+        </>
+      ) : null}
+
+      {monthItem.goals.length > 0 ? (
+        <Box gap="s4">
+          {monthItem.goals.map((goal) => (
+            <Text
+              color="textSecondary"
+              fontWeight="regular"
+              key={goal.id}
+              preset="body_12/14"
+            >
+              {goal.title}: {formatCurrency(goal.savedAmount)} /{" "}
+              {formatCurrency(goal.targetAmount)}
+            </Text>
+          ))}
+        </Box>
+      ) : null}
+    </Box>
+  );
+});
 
 export function Finances({ embedded = false }: FinancesProps) {
   const navigation = useNavigation<TAppStackNavigationProp>();
@@ -151,11 +619,13 @@ export function Finances({ embedded = false }: FinancesProps) {
     surplusLabel,
     surplusPositive,
     hasEstimatedVariableExpenses,
+    estimatedBalance,
     editingField,
     draftDisplay,
     openEdit,
     closeEdit,
     setDraft,
+    applyEstimatedBalance,
     saveEdit,
     showMonthClosingNotification,
     isMonthClosingModalOpen,
@@ -176,6 +646,10 @@ export function Finances({ embedded = false }: FinancesProps) {
   } = useFinances();
 
   const [goalForm, setGoalForm] = useState<GoalFormState | null>(null);
+  const [isGoalDatePickerOpen, setIsGoalDatePickerOpen] = useState(false);
+  const [expandedProjectionKeys, setExpandedProjectionKeys] = useState<
+    Record<string, boolean>
+  >({});
   const [savedOnlyGoal, setSavedOnlyGoal] = useState<CustomerGoal | null>(null);
   const [savedDigits, setSavedDigits] = useState("");
   const reloadRef = useRef(reload);
@@ -194,6 +668,7 @@ export function Finances({ embedded = false }: FinancesProps) {
   }, []);
 
   const openCreateGoal = useCallback(() => {
+    setIsGoalDatePickerOpen(false);
     setGoalForm({
       mode: "create",
       title: "",
@@ -204,6 +679,7 @@ export function Finances({ embedded = false }: FinancesProps) {
   }, []);
 
   const openEditGoal = useCallback((goal: CustomerGoal) => {
+    setIsGoalDatePickerOpen(false);
     setGoalForm({
       mode: "edit",
       id: goal.id,
@@ -218,8 +694,43 @@ export function Finances({ embedded = false }: FinancesProps) {
     if (isSaving) {
       return;
     }
+    setIsGoalDatePickerOpen(false);
     setGoalForm(null);
   }, [isSaving]);
+
+  const handleGoalDateAndroidChange = useCallback(
+    (event: DateTimePickerEvent, date?: Date) => {
+      setIsGoalDatePickerOpen(false);
+      if (event.type === "dismissed" || !date) {
+        return;
+      }
+      const nextDate = dateToIsoDate(date);
+      setGoalForm((current) =>
+        current ? { ...current, targetDate: nextDate } : current,
+      );
+    },
+    [],
+  );
+
+  const handleGoalDateIosChange = useCallback(
+    (_event: DateTimePickerEvent, date?: Date) => {
+      if (!date) {
+        return;
+      }
+      const nextDate = dateToIsoDate(date);
+      setGoalForm((current) =>
+        current ? { ...current, targetDate: nextDate } : current,
+      );
+    },
+    [],
+  );
+
+  const toggleProjectionMonth = useCallback((monthKey: string) => {
+    setExpandedProjectionKeys((current) => ({
+      ...current,
+      [monthKey]: !current[monthKey],
+    }));
+  }, []);
 
   const submitGoalForm = useCallback(async () => {
     if (!goalForm) {
@@ -237,7 +748,7 @@ export function Finances({ embedded = false }: FinancesProps) {
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(goalForm.targetDate)) {
-      Alert.alert("Meta", "Data no formato AAAA-MM-DD.");
+      Alert.alert("Meta", "Selecione uma data alvo válida.");
       return;
     }
 
@@ -257,6 +768,7 @@ export function Finances({ embedded = false }: FinancesProps) {
           targetDate: goalForm.targetDate,
         });
       }
+      setIsGoalDatePickerOpen(false);
       setGoalForm(null);
     } catch {
       /* erro já no hook */
@@ -319,6 +831,10 @@ export function Finances({ embedded = false }: FinancesProps) {
   const savedOnlyDisplay = useMemo(
     () => (savedDigits ? formatCurrencyFromDigits(savedDigits) : ""),
     [savedDigits],
+  );
+  const goalFormDateValue = useMemo(
+    () => parseIsoDateToLocalDate(goalForm?.targetDate),
+    [goalForm?.targetDate],
   );
 
   return (
@@ -661,222 +1177,16 @@ export function Finances({ embedded = false }: FinancesProps) {
                 </Text>
               </Box>
             ) : (
-              goals.map((goal) => {
-                const progress = Math.min(
-                  100,
-                  Math.max(0, goal.progressPercentage),
-                );
-                const badgeColor = statusColor(goal.status);
-                const goalMetrics =
-                  goal.status !== "ACHIEVED"
-                    ? [
-                        {
-                          label: "Faltam",
-                          value: formatCurrency(goal.remainingAmount),
-                        },
-                        ...(goal.requiredMonthlySaving !== undefined
-                          ? [
-                              {
-                                label: "Guardar/mês",
-                                value: formatCurrency(
-                                  goal.requiredMonthlySaving,
-                                ),
-                              },
-                            ]
-                          : []),
-                        ...(goal.monthlySavingSharePercentage !== undefined
-                          ? [
-                              {
-                                label: "Da sobra",
-                                value: `${goal.monthlySavingSharePercentage.toFixed(0)}%`,
-                              },
-                            ]
-                          : []),
-                        ...(goal.estimatedCompletionMonth
-                          ? [
-                              {
-                                label: "Previsão",
-                                value: formatReferenceMonth(
-                                  goal.estimatedCompletionMonth,
-                                ),
-                              },
-                            ]
-                          : []),
-                      ]
-                    : [];
-                const goalMetricRows = [
-                  goalMetrics.slice(0, 2),
-                  goalMetrics.slice(2, 4),
-                ].filter((row) => row.length > 0);
-                return (
-                  <Box
-                    backgroundColor="surface"
-                    borderRadius="s20"
-                    gap="s12"
-                    key={goal.id}
-                    padding="s16"
-                    style={{
-                      borderColor: theme.colors.border,
-                      borderWidth: 1,
-                    }}
-                  >
-                    <Box
-                      alignItems="flex-start"
-                      flexDirection="row"
-                      justifyContent="space-between"
-                      gap="s8"
-                    >
-                      <Box flex={1} gap="s4">
-                        <Text
-                          color="textPrimary"
-                          fontWeight="bold"
-                          preset="body_14/20"
-                        >
-                          {goal.title}
-                        </Text>
-                        <Text
-                          color="textSecondary"
-                          fontWeight="regular"
-                          preset="body_12/14"
-                        >
-                          até {formatGoalDate(goal.targetDate)}
-                        </Text>
-                      </Box>
-                      <Box
-                        backgroundColor={badgeColor}
-                        borderRadius="s50"
-                        paddingHorizontal="s10"
-                        paddingVertical="s4"
-                      >
-                        <Text
-                          color="white"
-                          fontWeight="semibold"
-                          preset="body_12/14"
-                        >
-                          {statusLabel(goal.status)}
-                        </Text>
-                      </Box>
-                    </Box>
-
-                    <Box
-                      backgroundColor="surfaceMuted"
-                      borderRadius="s50"
-                      height={theme.spacing.s8}
-                      overflow="hidden"
-                      width="100%"
-                    >
-                      <Box
-                        backgroundColor="success"
-                        height={theme.spacing.s8}
-                        style={{ width: `${progress}%` }}
-                      />
-                    </Box>
-
-                    <Box
-                      alignItems="center"
-                      flexDirection="row"
-                      justifyContent="space-between"
-                    >
-                      <TouchableOpacityBox
-                        accessibilityRole="button"
-                        onPress={() => openSavedAmount(goal)}
-                      >
-                        <Text
-                          color="textSecondary"
-                          fontWeight="regular"
-                          preset="body_12/14"
-                        >
-                          Guardado: {formatCurrency(goal.savedAmount)}
-                        </Text>
-                      </TouchableOpacityBox>
-                      <Text
-                        color="textPrimary"
-                        fontWeight="semibold"
-                        preset="body_12/14"
-                      >
-                        Meta: {formatCurrency(goal.targetAmount)}
-                      </Text>
-                    </Box>
-
-                    {goalMetricRows.length > 0 ? (
-                      <Box
-                        backgroundColor="surfaceMuted"
-                        borderRadius="s14"
-                        gap="s10"
-                        padding="s12"
-                      >
-                        {goalMetricRows.map((row, rowIndex) => (
-                          <Box
-                            flexDirection="row"
-                            gap="s12"
-                            key={`${goal.id}-metrics-row-${rowIndex}`}
-                          >
-                            {row.map((metric) => (
-                              <Box
-                                flex={1}
-                                gap="s2"
-                                key={`${goal.id}-metric-${metric.label}`}
-                              >
-                                <Text
-                                  color="textSecondary"
-                                  fontWeight="regular"
-                                  preset="body_12/14"
-                                >
-                                  {metric.label}
-                                </Text>
-                                <Text
-                                  adjustsFontSizeToFit
-                                  color="textPrimary"
-                                  fontWeight="semibold"
-                                  minimumFontScale={0.85}
-                                  numberOfLines={1}
-                                  preset="body_14/16"
-                                >
-                                  {metric.value}
-                                </Text>
-                              </Box>
-                            ))}
-                            {row.length === 1 ? <Box flex={1} /> : null}
-                          </Box>
-                        ))}
-                      </Box>
-                    ) : null}
-
-                    <Box
-                      flexDirection="row"
-                      gap="s12"
-                      justifyContent="flex-end"
-                    >
-                      <TouchableOpacityBox
-                        accessibilityLabel="Editar meta"
-                        accessibilityRole="button"
-                        onPress={() => openEditGoal(goal)}
-                        padding="s4"
-                      >
-                        <Icon
-                          color="textSecondary"
-                          icon="SquarePen"
-                          size={18}
-                          strokeWidth={ICON_STROKE}
-                        />
-                      </TouchableOpacityBox>
-                      <TouchableOpacityBox
-                        accessibilityLabel="Excluir meta"
-                        accessibilityRole="button"
-                        onPress={() => confirmDeleteGoal(goal)}
-                        padding="s4"
-                      >
-                        <Icon
-                          color="error"
-                          icon="Trash"
-                          size={18}
-                          strokeWidth={ICON_STROKE}
-                        />
-                      </TouchableOpacityBox>
-                    </Box>
-                  </Box>
-                );
-              })
+              goals.map((goal) => (
+                <GoalCard
+                  formatCurrency={formatCurrency}
+                  goal={goal}
+                  key={goal.id}
+                  onDelete={confirmDeleteGoal}
+                  onEdit={openEditGoal}
+                  onOpenSavedAmount={openSavedAmount}
+                />
+              ))
             )}
 
             <Box gap="s4" marginTop="s8">
@@ -916,131 +1226,17 @@ export function Finances({ embedded = false }: FinancesProps) {
               </Box>
             ) : (
               projection.map((monthItem) => {
-                const negative = monthItem.projectedBalance < 0;
+                const monthKey = `${monthItem.year}-${monthItem.month}`;
                 return (
-                  <Box
-                    backgroundColor="surface"
-                    borderRadius="s20"
-                    gap="s10"
-                    key={`${monthItem.year}-${monthItem.month}`}
-                    padding="s16"
-                    style={{
-                      borderColor: theme.colors.border,
-                      borderWidth: 1,
-                    }}
-                  >
-                    <Box
-                      alignItems="center"
-                      flexDirection="row"
-                      justifyContent="space-between"
-                    >
-                      <Box alignItems="center" flexDirection="row" gap="s8">
-                        <Text
-                          color="textPrimary"
-                          fontWeight="bold"
-                          preset="body_14/20"
-                        >
-                          {formatMonthTitle(monthItem.year, monthItem.month)}
-                        </Text>
-                        {monthItem.currentMonth ? (
-                          <Box
-                            backgroundColor="success"
-                            borderRadius="s50"
-                            paddingHorizontal="s10"
-                            paddingVertical="s4"
-                          >
-                            <Text
-                              color="white"
-                              fontWeight="semibold"
-                              preset="body_12/14"
-                            >
-                              Agora
-                            </Text>
-                          </Box>
-                        ) : null}
-                      </Box>
-                      <Text
-                        color={negative ? "error" : "textPrimary"}
-                        fontWeight="bold"
-                        preset="body_14/20"
-                      >
-                        {formatCompactCurrency(monthItem.projectedBalance)}
-                      </Text>
-                    </Box>
-
-                    {!monthItem.currentMonth ? (
-                      <Text
-                        color="textSecondary"
-                        fontWeight="regular"
-                        preset="body_12/14"
-                      >
-                        +{formatCurrency(monthItem.totalIncome)} −{" "}
-                        {formatCurrency(monthItem.totalExpenses)}
-                      </Text>
-                    ) : null}
-
-                    {monthItem.incomes.length > 0 ||
-                    monthItem.expenses.length > 0 ? (
-                      <Box flexDirection="row" flexWrap="wrap" gap="s8">
-                        {[
-                          ...monthItem.incomes.map((item) => ({
-                            kind: "income" as const,
-                            item,
-                          })),
-                          ...monthItem.expenses.map((item) => ({
-                            kind: "expense" as const,
-                            item,
-                          })),
-                        ].map(({ kind, item }) => {
-                          const isEstimatedVariable =
-                            item.amountType === "VARIABLE" &&
-                            item.amount != null;
-                          return (
-                            <Box
-                              backgroundColor="surfaceMuted"
-                              borderRadius="s50"
-                              key={`${kind}-${item.id}-${item.title}`}
-                              paddingHorizontal="s10"
-                              paddingVertical="s6"
-                            >
-                              <Text
-                                accessibilityLabel={
-                                  isEstimatedVariable
-                                    ? `${item.title}, valor estimado de ${formatCurrency(item.amount)}`
-                                    : undefined
-                                }
-                                color="textSecondary"
-                                fontWeight="medium"
-                                preset="body_12/14"
-                              >
-                                {item.title} ·{" "}
-                                {formatProjectionItemDetail(
-                                  item,
-                                  formatCurrency,
-                                )}
-                              </Text>
-                            </Box>
-                          );
-                        })}
-                      </Box>
-                    ) : null}
-
-                    {monthItem.goals.length > 0 ? (
-                      <Box gap="s4">
-                        {monthItem.goals.map((goal) => (
-                          <Text
-                            color="textSecondary"
-                            fontWeight="regular"
-                            key={goal.id}
-                            preset="body_12/14"
-                          >
-                            {goal.title}: {formatCurrency(goal.savedAmount)} /{" "}
-                            {formatCurrency(goal.targetAmount)}
-                          </Text>
-                        ))}
-                      </Box>
-                    ) : null}
-                  </Box>
+                  <ProjectionMonthCard
+                    formatCompactCurrency={formatCompactCurrency}
+                    formatCurrency={formatCurrency}
+                    isExpanded={Boolean(expandedProjectionKeys[monthKey])}
+                    key={monthKey}
+                    monthItem={monthItem}
+                    monthKey={monthKey}
+                    onToggle={toggleProjectionMonth}
+                  />
                 );
               })
             )}
@@ -1077,6 +1273,34 @@ export function Finances({ embedded = false }: FinancesProps) {
               style={styles.input}
               value={draftDisplay}
             />
+            {editingField === "balance" && estimatedBalance > 0 ? (
+              <TouchableOpacityBox
+                accessibilityRole="button"
+                alignItems="center"
+                backgroundColor="surfaceMuted"
+                borderRadius="s14"
+                flexDirection="row"
+                justifyContent="space-between"
+                onPress={applyEstimatedBalance}
+                paddingHorizontal="s14"
+                paddingVertical="s10"
+                style={{
+                  borderColor: theme.colors.border,
+                  borderWidth: 1,
+                }}
+              >
+                <Text color="primary" fontWeight="semibold" preset="body_12/14">
+                  Definir valor estimado
+                </Text>
+                <Text
+                  color="textSecondary"
+                  fontWeight="medium"
+                  preset="body_12/14"
+                >
+                  {formatCurrency(estimatedBalance)}
+                </Text>
+              </TouchableOpacityBox>
+            ) : null}
             <Box flexDirection="row" gap="s12" marginTop="s16">
               <TouchableOpacityBox
                 accessibilityRole="button"
@@ -1392,118 +1616,185 @@ export function Finances({ embedded = false }: FinancesProps) {
         visible={Boolean(goalForm)}
       >
         <Pressable onPress={closeGoalForm} style={styles.overlay}>
-          <Pressable onPress={() => undefined} style={styles.sheet}>
-            <Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
-              {goalForm?.mode === "edit" ? "Editar meta" : "Nova meta"}
-            </Text>
-            <Text color="textSecondary" fontWeight="medium" preset="body_12/14">
-              Título
-            </Text>
-            <TextInput
-              onChangeText={(title) =>
-                setGoalForm((current) =>
-                  current ? { ...current, title } : current,
-                )
-              }
-              placeholder="Ex.: Reserva de emergência"
-              placeholderTextColor={theme.colors.textSecondary}
-              style={styles.input}
-              value={goalForm?.title ?? ""}
-            />
-            <Text color="textSecondary" fontWeight="medium" preset="body_12/14">
-              Valor alvo
-            </Text>
-            <TextInput
-              keyboardType="number-pad"
-              onChangeText={(text) =>
-                setGoalForm((current) =>
-                  current
-                    ? {
-                        ...current,
-                        targetDigits: extractCurrencyDigits(text),
-                      }
-                    : current,
-                )
-              }
-              placeholder="R$ 0,00"
-              placeholderTextColor={theme.colors.textSecondary}
-              style={styles.input}
-              value={goalFormTargetDisplay}
-            />
-            <Text color="textSecondary" fontWeight="medium" preset="body_12/14">
-              Já guardado (opcional)
-            </Text>
-            <TextInput
-              keyboardType="number-pad"
-              onChangeText={(text) =>
-                setGoalForm((current) =>
-                  current
-                    ? {
-                        ...current,
-                        savedDigits: extractCurrencyDigits(text),
-                      }
-                    : current,
-                )
-              }
-              placeholder="R$ 0,00"
-              placeholderTextColor={theme.colors.textSecondary}
-              style={styles.input}
-              value={goalFormSavedDisplay}
-            />
-            <Text color="textSecondary" fontWeight="medium" preset="body_12/14">
-              Data alvo (AAAA-MM-DD)
-            </Text>
-            <TextInput
-              autoCapitalize="none"
-              onChangeText={(targetDate) =>
-                setGoalForm((current) =>
-                  current ? { ...current, targetDate } : current,
-                )
-              }
-              placeholder="2027-06-30"
-              placeholderTextColor={theme.colors.textSecondary}
-              style={styles.input}
-              value={goalForm?.targetDate ?? ""}
-            />
-            <Box flexDirection="row" gap="s12" marginTop="s16">
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="surfaceMuted"
-                borderRadius="s16"
-                flex={1}
-                onPress={closeGoalForm}
-                paddingVertical="s14"
-              >
+          <Pressable
+            onPress={() => undefined}
+            style={[styles.sheet, { maxHeight: "88%" }]}
+          >
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <Box gap="s12">
                 <Text
                   color="textPrimary"
-                  fontWeight="semibold"
-                  preset="body_14/20"
+                  fontWeight="bold"
+                  preset="headline_20/25"
                 >
-                  Cancelar
+                  {goalForm?.mode === "edit" ? "Editar meta" : "Nova meta"}
                 </Text>
-              </TouchableOpacityBox>
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="success"
-                borderRadius="s16"
-                disabled={isSaving}
-                flex={1}
-                onPress={() => {
-                  void submitGoalForm();
-                }}
-                paddingVertical="s14"
-                style={{ opacity: isSaving ? 0.6 : 1 }}
-              >
-                <Text color="white" fontWeight="semibold" preset="body_14/20">
-                  {isSaving ? "Salvando..." : "Salvar"}
+                <Text
+                  color="textSecondary"
+                  fontWeight="medium"
+                  preset="body_12/14"
+                >
+                  Título
                 </Text>
-              </TouchableOpacityBox>
-            </Box>
+                <TextInput
+                  onChangeText={(title) =>
+                    setGoalForm((current) =>
+                      current ? { ...current, title } : current,
+                    )
+                  }
+                  placeholder="Ex.: Reserva de emergência"
+                  placeholderTextColor={theme.colors.textSecondary}
+                  style={styles.input}
+                  value={goalForm?.title ?? ""}
+                />
+                <Text
+                  color="textSecondary"
+                  fontWeight="medium"
+                  preset="body_12/14"
+                >
+                  Valor alvo
+                </Text>
+                <TextInput
+                  keyboardType="number-pad"
+                  onChangeText={(text) =>
+                    setGoalForm((current) =>
+                      current
+                        ? {
+                            ...current,
+                            targetDigits: extractCurrencyDigits(text),
+                          }
+                        : current,
+                    )
+                  }
+                  placeholder="R$ 0,00"
+                  placeholderTextColor={theme.colors.textSecondary}
+                  style={styles.input}
+                  value={goalFormTargetDisplay}
+                />
+                <Text
+                  color="textSecondary"
+                  fontWeight="medium"
+                  preset="body_12/14"
+                >
+                  Já guardado (opcional)
+                </Text>
+                <TextInput
+                  keyboardType="number-pad"
+                  onChangeText={(text) =>
+                    setGoalForm((current) =>
+                      current
+                        ? {
+                            ...current,
+                            savedDigits: extractCurrencyDigits(text),
+                          }
+                        : current,
+                    )
+                  }
+                  placeholder="R$ 0,00"
+                  placeholderTextColor={theme.colors.textSecondary}
+                  style={styles.input}
+                  value={goalFormSavedDisplay}
+                />
+                <Text
+                  color="textSecondary"
+                  fontWeight="medium"
+                  preset="body_12/14"
+                >
+                  Data alvo
+                </Text>
+                <TouchableOpacityBox
+                  accessibilityLabel="Selecionar data alvo"
+                  accessibilityRole="button"
+                  alignItems="center"
+                  flexDirection="row"
+                  justifyContent="space-between"
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setIsGoalDatePickerOpen((current) =>
+                      Platform.OS === "ios" ? !current : true,
+                    );
+                  }}
+                  style={styles.input}
+                >
+                  <Text
+                    color="textPrimary"
+                    fontWeight="semibold"
+                    preset="body_14/20"
+                  >
+                    {goalForm?.targetDate
+                      ? formatGoalDate(goalForm.targetDate)
+                      : "Selecionar data"}
+                  </Text>
+                  <Icon
+                    color="textSecondary"
+                    icon="Calendar"
+                    size={18}
+                    strokeWidth={ICON_STROKE}
+                  />
+                </TouchableOpacityBox>
+                {Platform.OS === "ios" && isGoalDatePickerOpen ? (
+                  <DateTimePicker
+                    display="inline"
+                    locale="pt-BR"
+                    mode="date"
+                    onChange={handleGoalDateIosChange}
+                    themeVariant="light"
+                    value={goalFormDateValue}
+                  />
+                ) : null}
+                <Box flexDirection="row" gap="s12" marginTop="s16">
+                  <TouchableOpacityBox
+                    accessibilityRole="button"
+                    alignItems="center"
+                    backgroundColor="surfaceMuted"
+                    borderRadius="s16"
+                    flex={1}
+                    onPress={closeGoalForm}
+                    paddingVertical="s14"
+                  >
+                    <Text
+                      color="textPrimary"
+                      fontWeight="semibold"
+                      preset="body_14/20"
+                    >
+                      Cancelar
+                    </Text>
+                  </TouchableOpacityBox>
+                  <TouchableOpacityBox
+                    accessibilityRole="button"
+                    alignItems="center"
+                    backgroundColor="success"
+                    borderRadius="s16"
+                    disabled={isSaving}
+                    flex={1}
+                    onPress={() => {
+                      void submitGoalForm();
+                    }}
+                    paddingVertical="s14"
+                    style={{ opacity: isSaving ? 0.6 : 1 }}
+                  >
+                    <Text color="white" fontWeight="semibold" preset="body_14/20">
+                      {isSaving ? "Salvando..." : "Salvar"}
+                    </Text>
+                  </TouchableOpacityBox>
+                </Box>
+              </Box>
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
+
+      {Platform.OS === "android" && isGoalDatePickerOpen ? (
+        <DateTimePicker
+          display="calendar"
+          mode="date"
+          onChange={handleGoalDateAndroidChange}
+          value={goalFormDateValue}
+        />
+      ) : null}
 
       {/* Quick update savedAmount */}
       <Modal

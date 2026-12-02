@@ -90,7 +90,6 @@ export function Chat() {
 		refreshSuggestions,
 	} = useChat();
 
-	const activePage = tabPageStore((state) => state.activePage);
 	const cancelRecordingRef = useRef(cancelRecording);
 	cancelRecordingRef.current = cancelRecording;
 	const refreshSuggestionsRef = useRef(refreshSuggestions);
@@ -113,6 +112,9 @@ export function Chat() {
 		const unsubscribe = tabPageStore.subscribe((state, previous) => {
 			if (state.activePage === "chat" && previous.activePage !== "chat") {
 				void refreshSuggestionsRef.current();
+			} else if (previous.activePage === "chat" && state.activePage !== "chat") {
+				Keyboard.dismiss();
+				void cancelRecordingRef.current();
 			}
 		});
 		return unsubscribe;
@@ -134,13 +136,6 @@ export function Chat() {
 			subscription.remove();
 		};
 	}, []);
-
-	useEffect(() => {
-		if (activePage !== "chat") {
-			Keyboard.dismiss();
-			void cancelRecordingRef.current();
-		}
-	}, [activePage]);
 
 	const scrollToLatest = useCallback((animated = false) => {
 		requestAnimationFrame(() => {
@@ -327,6 +322,26 @@ export function Chat() {
 		[insets.bottom],
 	);
 
+	const handleSend = useCallback(() => {
+		stickToBottomRef.current = true;
+		void sendTextMessage();
+	}, [sendTextMessage]);
+
+	const handleSendPendingAudio = useCallback(() => {
+		stickToBottomRef.current = true;
+		void sendPendingAudio();
+	}, [sendPendingAudio]);
+
+	const handleStartRecording = useCallback(() => {
+		stickToBottomRef.current = true;
+		void startRecording();
+	}, [startRecording]);
+
+	const handleStopRecording = useCallback(() => {
+		stickToBottomRef.current = true;
+		void stopRecording();
+	}, [stopRecording]);
+
 	const showInitialLoader = isLoadingHistory;
 	const showMessages = !isLoadingHistory;
 	const messagesVisible = isListPinned || isRefreshingHistory;
@@ -351,7 +366,12 @@ export function Chat() {
 				/>
 
 				<Box flex={1} style={{ paddingTop: insets.top }}>
-					<Box paddingHorizontal="s16" paddingVertical="s8">
+					<Box
+						alignItems="center"
+						flexDirection="row"
+						paddingHorizontal="s16"
+						paddingVertical="s8"
+					>
 						<TouchableOpacityBox
 							accessibilityLabel="Voltar"
 							accessibilityRole="button"
@@ -370,6 +390,16 @@ export function Chat() {
 								strokeWidth={ICON_STROKE_WIDTH}
 							/>
 						</TouchableOpacityBox>
+						<Box alignItems="center" flex={1} justifyContent="center">
+							<Text
+								color="white"
+								fontWeight="semibold"
+								preset="headline_18/24"
+							>
+								Histórico
+							</Text>
+						</Box>
+						<Box width={theme.spacing.s40} />
 					</Box>
 
 					<KeyboardAvoidingBox behavior="padding" flex={1}>
@@ -471,22 +501,10 @@ export function Chat() {
 								onChangeText={setDraft}
 								onDiscardPendingAudio={discardPendingAudio}
 								onSelectSuggestion={setDraft}
-								onSend={() => {
-									stickToBottomRef.current = true;
-									void sendTextMessage();
-								}}
-								onSendPendingAudio={() => {
-									stickToBottomRef.current = true;
-									void sendPendingAudio();
-								}}
-								onStartRecording={() => {
-									stickToBottomRef.current = true;
-									void startRecording();
-								}}
-								onStopRecording={() => {
-									stickToBottomRef.current = true;
-									void stopRecording();
-								}}
+								onSend={handleSend}
+								onSendPendingAudio={handleSendPendingAudio}
+								onStartRecording={handleStartRecording}
+								onStopRecording={handleStopRecording}
 								pendingAudio={pendingAudio}
 								suggestions={suggestions}
 								value={draft}

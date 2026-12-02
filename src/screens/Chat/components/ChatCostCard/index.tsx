@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { memo, useEffect } from "react";
 import { useWindowDimensions } from "react-native";
 import Animated, {
 	Easing,
@@ -16,6 +16,10 @@ import { entryHighlightStore } from "@store/entryHighlightStore";
 import { tabPageStore } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
 import {
+	DAY_MONTH_FORMATTER,
+	formatBrlCurrency,
+} from "@utils/formatters";
+import {
 	formatApiClockTime,
 	parseApiDateTime,
 } from "@utils/parseApiDateTime";
@@ -31,10 +35,7 @@ type ChatCostCardProps = {
 };
 
 function formatCurrency(value: number): string {
-	return new Intl.NumberFormat("pt-BR", {
-		style: "currency",
-		currency: "BRL",
-	}).format(value);
+	return formatBrlCurrency(value);
 }
 
 function formatSpentDate(value?: string): string | undefined {
@@ -43,10 +44,7 @@ function formatSpentDate(value?: string): string | undefined {
 		return undefined;
 	}
 
-	const dayMonth = new Intl.DateTimeFormat("pt-BR", {
-		day: "numeric",
-		month: "long",
-	}).format(date);
+	const dayMonth = DAY_MONTH_FORMATTER.format(date);
 
 	const time = formatApiClockTime(value);
 	if (!time) {
@@ -88,7 +86,7 @@ function categoryIcon(category?: string): IconName {
 	}
 }
 
-export function ChatCostCard({
+export const ChatCostCard = memo(function ChatCostCard({
 	cost,
 	animateEntrance = false,
 }: ChatCostCardProps) {
@@ -211,4 +209,4 @@ export function ChatCostCard({
 			</TouchableOpacityBox>
 		</Animated.View>
 	);
-}
+});

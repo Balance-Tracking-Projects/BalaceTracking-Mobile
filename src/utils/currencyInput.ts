@@ -1,3 +1,5 @@
+import { formatBrlCurrency } from "@utils/formatters";
+
 /** Converte texto digitado (só dígitos, em centavos) para exibição BRL. */
 export function formatCurrencyFromDigits(digits: string): string {
 	const cents = Number.parseInt(digits || "0", 10);
@@ -6,10 +8,7 @@ export function formatCurrencyFromDigits(digits: string): string {
 		return "";
 	}
 
-	return new Intl.NumberFormat("pt-BR", {
-		style: "currency",
-		currency: "BRL",
-	}).format(cents / 100);
+	return formatBrlCurrency(cents / 100);
 }
 
 /** Mantém apenas dígitos (centavos) a partir do valor digitado. */

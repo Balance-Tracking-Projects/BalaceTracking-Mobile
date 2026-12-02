@@ -1,3 +1,8 @@
+import {
+	CLOCK_TIME_FORMATTER,
+	NUMERIC_DATE_FORMATTER,
+} from "@utils/formatters";
+
 export function parseApiDateTime(value?: string | null): Date | null {
 	if (!value || typeof value !== "string") {
 		return null;
@@ -47,10 +52,7 @@ export function formatApiClockTime(value?: string | null): string | undefined {
 		return undefined;
 	}
 
-	return new Intl.DateTimeFormat("pt-BR", {
-		hour: "2-digit",
-		minute: "2-digit",
-	}).format(date);
+	return CLOCK_TIME_FORMATTER.format(date);
 }
 
 export function formatApiDate(value?: string | null): string {
@@ -59,11 +61,7 @@ export function formatApiDate(value?: string | null): string {
 		return "—";
 	}
 
-	return new Intl.DateTimeFormat("pt-BR", {
-		day: "2-digit",
-		month: "2-digit",
-		year: "numeric",
-	}).format(date);
+	return NUMERIC_DATE_FORMATTER.format(date);
 }
 
 /** Serializa Date local no formato aceito pelo PATCH (LocalDateTime sem Z). */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { userService } from "@services/user.service";
+import { formatBrlCurrency } from "@utils/formatters";
 import {
 	currencyDigitsToNumber,
 	extractCurrencyDigits,
@@ -67,13 +68,7 @@ export function useSetMonthlyBudget({
 		[digits],
 	);
 	const suggestedDisplay = useMemo(
-		() =>
-			suggestedBudget
-				? new Intl.NumberFormat("pt-BR", {
-						style: "currency",
-						currency: "BRL",
-					}).format(suggestedBudget)
-				: undefined,
+		() => (suggestedBudget ? formatBrlCurrency(suggestedBudget) : undefined),
 		[suggestedBudget],
 	);
 	const budget = currencyDigitsToNumber(digits);

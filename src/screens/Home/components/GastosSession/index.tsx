@@ -41,6 +41,7 @@ export function GastosSession() {
 		goToPreviousPeriod,
 		goToNextPeriod,
 		categories,
+		rankCategories,
 		items,
 		annualMonths,
 		monthlyAverageLabel,
@@ -502,7 +503,7 @@ export function GastosSession() {
 							/>
 
 							<CategoryRankSection
-								categories={categories}
+								categories={rankCategories}
 								formatCurrency={formatCurrency}
 								onAddCategory={openManageCategories}
 							/>

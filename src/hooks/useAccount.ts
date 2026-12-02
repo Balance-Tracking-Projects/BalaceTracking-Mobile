@@ -4,6 +4,7 @@ import Constants from "expo-constants";
 import { userService } from "@services/user.service";
 import { sessionStore } from "@store/sessionStore";
 import { userStore } from "@store/userStore";
+import { formatBrlCurrency } from "@utils/formatters";
 
 const MOCK_ENTRIES_COUNT = 0;
 /** Placeholder até o login retornar `customer.salary` / `customer.balance`. */
@@ -12,10 +13,7 @@ const PLACEHOLDER_BALANCE = 0;
 const MOCK_CURRENCY_LABEL = "BRL — Real";
 
 function formatCurrency(value: number): string {
-	return new Intl.NumberFormat("pt-BR", {
-		style: "currency",
-		currency: "BRL",
-	}).format(value);
+	return formatBrlCurrency(value);
 }
 
 function buildInitials(name: string, firstName: string): string {

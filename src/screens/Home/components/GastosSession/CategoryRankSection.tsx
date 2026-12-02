@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
@@ -24,7 +24,7 @@ type CategoryRankSectionProps = {
 	onAddCategory?: () => void;
 };
 
-export function CategoryRankSection({
+export const CategoryRankSection = memo(function CategoryRankSection({
 	categories,
 	formatCurrency,
 	onAddCategory,
@@ -176,4 +176,4 @@ export function CategoryRankSection({
 			)}
 		</Box>
 	);
-}
+});

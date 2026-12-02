@@ -201,6 +201,9 @@ export function buildCategoryColorMap(
 	return map;
 }
 
+const COLOR_MAP_CACHE = new WeakMap<string[], Record<string, string>>();
+const DEFAULT_SCOPE_NAMES = DEFAULT_TAGS.map((tag) => tag.name);
+
 /**
  * Cor estável da categoria. Passe `allCategoryNames` (todas as da tela/contexto)
  * para garantir que nenhuma cor se repita entre elas.
@@ -215,15 +218,28 @@ export function getCategoryColor(
 		return CUSTOM_CATEGORY_PALETTE[0] ?? "#9E9E9E";
 	}
 
-	const scope =
-		allCategoryNames.length > 0
-			? allCategoryNames
-			: [name, ...DEFAULT_TAGS.map((tag) => tag.name)];
+	if (allCategoryNames.length > 0) {
+		let map = COLOR_MAP_CACHE.get(allCategoryNames);
+		if (!map) {
+			map = buildCategoryColorMap(allCategoryNames);
+			COLOR_MAP_CACHE.set(allCategoryNames, map);
+		}
+		return (
+			map[key] ??
+			getDefaultTagColor(name) ??
+			CUSTOM_CATEGORY_PALETTE[0] ??
+			"#9E9E9E"
+		);
+	}
 
-	const map = buildCategoryColorMap(scope);
+	const defaultColor = getDefaultTagColor(name);
+	if (defaultColor) {
+		return defaultColor;
+	}
+
+	const map = buildCategoryColorMap([name, ...DEFAULT_SCOPE_NAMES]);
 	return (
 		map[key] ??
-		getDefaultTagColor(name) ??
 		CUSTOM_CATEGORY_PALETTE[0] ??
 		"#9E9E9E"
 	);

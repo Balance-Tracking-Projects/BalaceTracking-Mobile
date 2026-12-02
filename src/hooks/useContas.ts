@@ -9,6 +9,7 @@ import type {
 import { chatService } from "@services/chat.service";
 import { recurringService } from "@services/recurring.service";
 import { userService } from "@services/user.service";
+import { formatBrlCurrency } from "@utils/formatters";
 import { toYearMonth } from "@utils/parseApiDateTime";
 import {
 	isRecurringDueOnDate,
@@ -26,10 +27,7 @@ function formatCurrency(value?: number): string {
 		return "variável";
 	}
 
-	return new Intl.NumberFormat("pt-BR", {
-		style: "currency",
-		currency: "BRL",
-	}).format(value);
+	return formatBrlCurrency(value);
 }
 
 function mapContas(

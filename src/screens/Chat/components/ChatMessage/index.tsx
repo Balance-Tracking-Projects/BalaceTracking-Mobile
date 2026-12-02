@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 import { Box } from "@components/Box";
 import { Text } from "@components/Text";
 import type { ChatUiMessage } from "@domain/chat";
@@ -9,7 +11,9 @@ type ChatMessageProps = {
 	message: ChatUiMessage;
 };
 
-export function ChatMessage({ message }: ChatMessageProps) {
+export const ChatMessage = memo(function ChatMessage({
+	message,
+}: ChatMessageProps) {
 	const isUser = message.role === "user";
 
 	if (isUser) {
@@ -80,4 +84,4 @@ export function ChatMessage({ message }: ChatMessageProps) {
 			</Text>
 		</Box>
 	);
-}
+});

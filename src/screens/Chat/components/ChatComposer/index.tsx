@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, type TextInput } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -58,7 +58,7 @@ type ChatComposerProps = {
 	isSubmitting?: boolean;
 };
 
-export function ChatComposer({
+export const ChatComposer = memo(function ChatComposer({
 	value,
 	suggestions = [],
 	pendingAudio = null,
@@ -379,4 +379,4 @@ export function ChatComposer({
 			</Box>
 		</Box>
 	);
-}
+});
