@@ -5,6 +5,7 @@ import {
 } from "@react-navigation/native";
 import {
 	ActivityIndicator,
+	AppState,
 	type NativeScrollEvent,
 	type NativeSyntheticEvent,
 	RefreshControl,
@@ -84,19 +85,52 @@ export function Chat() {
 		discardPendingAudio,
 		sendPendingAudio,
 		refreshHistory,
+		refreshSuggestions,
 	} = useChat();
 
 	const activePage = tabPageStore((state) => state.activePage);
 	const cancelRecordingRef = useRef(cancelRecording);
 	cancelRecordingRef.current = cancelRecording;
+	const refreshSuggestionsRef = useRef(refreshSuggestions);
+	refreshSuggestionsRef.current = refreshSuggestions;
+	const appStateRef = useRef(AppState.currentState);
 
 	useFocusEffect(
 		useCallback(() => {
+			if (tabPageStore.getState().activePage === "chat") {
+				void refreshSuggestionsRef.current();
+			}
 			return () => {
 				void cancelRecordingRef.current();
 			};
 		}, []),
 	);
+
+	useEffect(() => {
+		const unsubscribe = tabPageStore.subscribe((state, previous) => {
+			if (state.activePage === "chat" && previous.activePage !== "chat") {
+				void refreshSuggestionsRef.current();
+			}
+		});
+		return unsubscribe;
+	}, []);
+
+	useEffect(() => {
+		const subscription = AppState.addEventListener("change", (nextState) => {
+			const wasInactive = appStateRef.current !== "active";
+			appStateRef.current = nextState;
+			if (
+				wasInactive &&
+				nextState === "active" &&
+				tabPageStore.getState().activePage === "chat"
+			) {
+				void refreshSuggestionsRef.current();
+			}
+		});
+		return () => {
+			subscription.remove();
+		};
+	}, []);
 
 	useEffect(() => {
 		if (activePage !== "chat") {

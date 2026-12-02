@@ -366,7 +366,7 @@ function parseProjectionItem(value: unknown): ProjectionRecurringItem | undefine
 		id,
 		title,
 		amountType,
-		amount: amountType === "FIXED" ? asNumber(value.amount) : undefined,
+		amount: asNumber(value.amount),
 		dueDay,
 		tag: asString(value.tag) ?? "Outros",
 	};

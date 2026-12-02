@@ -838,6 +838,7 @@ export async function listTransactionSuggestions(): Promise<
 		const response = await apiConfig.get<unknown>(TRANSACTIONS_SUGGESTIONS_PATH, {
 			headers: {
 				Accept: "application/json",
+				"Cache-Control": "no-cache",
 			},
 			timeout: COST_TIMEOUT_MS,
 		});

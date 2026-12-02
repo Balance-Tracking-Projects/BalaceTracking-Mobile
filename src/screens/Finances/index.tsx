@@ -16,7 +16,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
-import type { CustomerGoal, GoalStatus } from "@domain/finances";
+import type {
+	CustomerGoal,
+	GoalStatus,
+	ProjectionRecurringItem,
+} from "@domain/finances";
 import { useFinances } from "@hooks/useFinances";
 import type { TAppStackNavigationProp } from "@routes/types";
 import { tabPageStore } from "@store/tabPageStore";
@@ -100,6 +104,18 @@ function formatGoalDate(iso: string): string {
 function formatMonthTitle(year: number, month: number): string {
 	const label = MONTH_SHORT[month - 1] ?? String(month);
 	return `${label} ${year}`;
+}
+
+function formatProjectionItemDetail(
+	item: ProjectionRecurringItem,
+	formatCurrency: (value?: number) => string,
+): string {
+	if (item.amountType === "VARIABLE") {
+		return item.amount != null
+			? `~${formatCurrency(item.amount)} · estimado`
+			: "Variável";
+	}
+	return `dia ${item.dueDay}`;
 }
 
 function todayIsoDate(): string {
@@ -715,14 +731,14 @@ export function Finances({ embedded = false }: FinancesProps) {
 							})
 						)}
 
-						<Text
-							color="textPrimary"
-							fontWeight="bold"
-							marginTop="s8"
-							preset="headline_20/25"
-						>
-							Próximos meses
-						</Text>
+						<Box gap="s4" marginTop="s8">
+							<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
+								Próximos meses
+							</Text>
+							<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+								Inclui valores fixos e estimativa (~) de variáveis com histórico
+							</Text>
+						</Box>
 
 						{projection.length === 0 ? (
 							<Box
@@ -810,28 +826,58 @@ export function Finances({ embedded = false }: FinancesProps) {
 										{monthItem.incomes.length > 0 ||
 										monthItem.expenses.length > 0 ? (
 											<Box flexDirection="row" flexWrap="wrap" gap="s8">
-												{[...monthItem.incomes, ...monthItem.expenses].map(
-													(item) => (
+												{[
+													...monthItem.incomes.map((item) => ({
+														kind: "income" as const,
+														item,
+													})),
+													...monthItem.expenses.map((item) => ({
+														kind: "expense" as const,
+														item,
+													})),
+												].map(({ kind, item }) => {
+													const isEstimatedVariable =
+														item.amountType === "VARIABLE" &&
+														item.amount != null;
+													return (
 														<Box
 															backgroundColor="surfaceMuted"
 															borderRadius="s50"
-															key={`${item.id}-${item.title}`}
+															key={`${kind}-${item.id}-${item.title}`}
 															paddingHorizontal="s10"
 															paddingVertical="s6"
+															style={
+																isEstimatedVariable
+																	? {
+																			borderColor: theme.colors.primaryMuted,
+																			borderWidth: 1,
+																		}
+																	: undefined
+															}
 														>
 															<Text
-																color="textSecondary"
+																accessibilityLabel={
+																	isEstimatedVariable
+																		? `${item.title}, valor estimado de ${formatCurrency(item.amount)}`
+																		: undefined
+																}
+																color={
+																	isEstimatedVariable
+																		? "textPrimary"
+																		: "textSecondary"
+																}
 																fontWeight="medium"
 																preset="body_12/14"
 															>
 																{item.title} ·{" "}
-																{item.amountType === "VARIABLE"
-																	? "?"
-																	: `dia ${item.dueDay}`}
+																{formatProjectionItemDetail(
+																	item,
+																	formatCurrency,
+																)}
 															</Text>
 														</Box>
-													),
-												)}
+													);
+												})}
 											</Box>
 										) : null}
 

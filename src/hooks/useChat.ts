@@ -167,9 +167,18 @@ export function useChat() {
 	const hasMoreRef = useRef(true);
 	const isRefreshingRef = useRef(false);
 	const micPermissionGrantedRef = useRef(false);
+	const isMountedRef = useRef(true);
+	const suggestionsRequestIdRef = useRef(0);
 	const recordBeepPlayerRef = useRef<ReturnType<typeof createAudioPlayer> | null>(
 		null,
 	);
+
+	useEffect(() => {
+		isMountedRef.current = true;
+		return () => {
+			isMountedRef.current = false;
+		};
+	}, []);
 
 	const loadInitialHistory = useCallback(async () => {
 		const { messages: storedMessages } = chatMessagesStore.getState();
@@ -207,25 +216,20 @@ export function useChat() {
 		}
 	}, [setHistoryLoaded, setMessages]);
 
-	useEffect(() => {
-		let active = true;
+	const refreshSuggestions = useCallback(async () => {
+		const requestId = ++suggestionsRequestIdRef.current;
 
-		void chatService
-			.listTransactionSuggestions()
-			.then((result) => {
-				if (active) {
-					setSuggestions(result);
-				}
-			})
-			.catch(() => {
-				if (active) {
-					setSuggestions([]);
-				}
-			});
-
-		return () => {
-			active = false;
-		};
+		try {
+			const result = await chatService.listTransactionSuggestions();
+			if (
+				isMountedRef.current &&
+				requestId === suggestionsRequestIdRef.current
+			) {
+				setSuggestions(result);
+			}
+		} catch {
+			// Mantém sugestões atuais (ou lista vazia no carregamento inicial).
+		}
 	}, []);
 
 	/** Pull-to-refresh no topo: busca a próxima page e prependa no histórico. */
@@ -375,6 +379,7 @@ export function useChat() {
 			);
 
 			appendCostResponse(appendMessage, result);
+			void refreshSuggestions();
 		} catch (error) {
 			const message =
 				error instanceof Error
@@ -401,6 +406,7 @@ export function useChat() {
 		isSubmitting,
 		pendingAudio,
 		recorderState.isRecording,
+		refreshSuggestions,
 		setMessages,
 	]);
 
@@ -615,6 +621,7 @@ export function useChat() {
 
 			appendCostResponse(appendMessage, result);
 			setPendingAudio(null);
+			void refreshSuggestions();
 		} catch (error) {
 			const message =
 				error instanceof Error
@@ -640,6 +647,7 @@ export function useChat() {
 		isSubmitting,
 		pendingAudio,
 		recorderState.isRecording,
+		refreshSuggestions,
 		setMessages,
 	]);
 
@@ -673,5 +681,6 @@ export function useChat() {
 		discardPendingAudio,
 		sendPendingAudio,
 		refreshHistory,
+		refreshSuggestions,
 	};
 }
