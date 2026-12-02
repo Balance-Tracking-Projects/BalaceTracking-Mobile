@@ -18,6 +18,7 @@ export function DeveloperOptions() {
 		setMode,
 		customUrl,
 		setCustomUrl,
+		defaultUrl,
 		effectiveUrl,
 		isLoading,
 		isSaving,
@@ -26,7 +27,12 @@ export function DeveloperOptions() {
 		save,
 	} = useDeveloperOptions();
 
-	const showEffectiveUrl = mode === "custom" && Boolean(effectiveUrl.trim());
+	const normalizedDefault = defaultUrl.replace(/\/+$/, "").toLowerCase();
+	const normalizedEffective = effectiveUrl.trim().replace(/\/+$/, "").toLowerCase();
+	const showEffectiveUrl =
+		mode === "custom" &&
+		Boolean(normalizedEffective) &&
+		normalizedEffective !== normalizedDefault;
 
 	return (
 		<ScreenBackground variant="light">
