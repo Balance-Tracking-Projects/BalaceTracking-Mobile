@@ -45,6 +45,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # env.config.ts é gitignored; CI usa o example versionado.
+      - name: Prepare env.config
+        run: cp src/config/env.config.example.ts src/config/env.config.ts
+
       - name: Generate native Android project
         env:
           EXPO_NO_TELEMETRY: 1
