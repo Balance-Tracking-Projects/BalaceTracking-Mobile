@@ -143,7 +143,12 @@ export function AppPager() {
 						return true;
 					}
 
-					if (currentPage === "gastos") {
+					if (
+						currentPage === "gastos" ||
+						currentPage === "contas" ||
+						currentPage === "financas" ||
+						currentPage === "user"
+					) {
 						Alert.alert("Sair do aplicativo", "Deseja sair do Balancio?", [
 							{ text: "Cancelar", style: "cancel" },
 							{
