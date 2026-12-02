@@ -6,6 +6,7 @@ import {
 import {
 	ActivityIndicator,
 	AppState,
+	Keyboard,
 	type NativeScrollEvent,
 	type NativeSyntheticEvent,
 	RefreshControl,
@@ -39,6 +40,7 @@ import { theme } from "@theme/theme";
 import { ChatAudioPlaybackProvider } from "./components/ChatAudioPlaybackContext";
 import { ChatComposer } from "./components/ChatComposer";
 import { ChatMessage } from "./components/ChatMessage";
+import { ChatTypingBubble } from "./components/ChatTypingBubble";
 
 const BACK_ICON_SIZE = theme.spacing.s24;
 const ICON_STROKE_WIDTH = 2;
@@ -101,6 +103,7 @@ export function Chat() {
 				void refreshSuggestionsRef.current();
 			}
 			return () => {
+				Keyboard.dismiss();
 				void cancelRecordingRef.current();
 			};
 		}, []),
@@ -134,6 +137,7 @@ export function Chat() {
 
 	useEffect(() => {
 		if (activePage !== "chat") {
+			Keyboard.dismiss();
 			void cancelRecordingRef.current();
 		}
 	}, [activePage]);
@@ -455,6 +459,7 @@ export function Chat() {
 											<ChatMessage key={message.id} message={message} />
 										))
 									)}
+									{isSubmitting ? <ChatTypingBubble /> : null}
 								</Box>
 							</ScrollView>
 						) : null}

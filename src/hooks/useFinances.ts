@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 
 import type {
@@ -6,6 +6,7 @@ import type {
 	CustomerGoal,
 	FinancialProjectionMonth,
 	FinancialSummary,
+	PreviousMonthBalance,
 	UpdateGoalInput,
 } from "@domain/finances";
 import { goalsService } from "@services/goals.service";
@@ -16,6 +17,12 @@ import {
 	extractCurrencyDigits,
 	formatCurrencyFromDigits,
 } from "@utils/currencyInput";
+import {
+	acknowledgeMonthClosing,
+	getCurrentYearMonth,
+	isFirstDayOfMonth,
+	isMonthClosingAcknowledged,
+} from "@utils/monthClosingNotification";
 
 function formatCurrency(value?: number): string {
 	if (value === undefined) {
@@ -45,6 +52,8 @@ const EMPTY_SUMMARY: FinancialSummary = {
 	monthlyFixedIncome: 0,
 	totalMonthlyIncome: 0,
 	monthlyFixedExpenses: 0,
+	monthlyEstimatedVariableExpenses: 0,
+	totalMonthlyExpenses: 0,
 	monthlySurplus: 0,
 	variableExpensesCount: 0,
 };
@@ -61,40 +70,68 @@ export function useFinances() {
 		null,
 	);
 	const [draftDigits, setDraftDigits] = useState("");
+	const [showMonthClosingNotification, setShowMonthClosingNotification] =
+		useState(false);
+	const [isMonthClosingModalOpen, setIsMonthClosingModalOpen] = useState(false);
+	const [isLoadingMonthClosing, setIsLoadingMonthClosing] = useState(false);
+	const [monthClosingData, setMonthClosingData] =
+		useState<PreviousMonthBalance | null>(null);
+	const [monthClosingDigits, setMonthClosingDigits] = useState("");
+	const [monthClosingError, setMonthClosingError] = useState<string | null>(
+		null,
+	);
+	const monthClosingRequestIdRef = useRef(0);
 
-	const load = useCallback(async (options?: { background?: boolean }) => {
-		const background = options?.background === true;
-		if (background) {
-			setIsRefreshing(true);
-		} else {
-			setIsLoading(true);
+	const refreshMonthClosingNotification = useCallback(async () => {
+		if (!isFirstDayOfMonth()) {
+			setShowMonthClosingNotification(false);
+			return;
 		}
-		setErrorMessage(null);
 
-		try {
-			const [nextSummary, nextGoals, nextProjection] = await Promise.all([
-				userService.getFinancialSummary(),
-				goalsService.listGoals(),
-				userService.getFinancialProjection(12),
-			]);
-
-			setSummary(nextSummary);
-			setGoals(nextGoals);
-			setProjection(nextProjection);
-			userStore
-				.getState()
-				.setFinancial(nextSummary.salary, nextSummary.balance);
-		} catch (error) {
-			setErrorMessage(
-				error instanceof Error
-					? error.message
-					: "Não foi possível carregar os dados financeiros.",
-			);
-		} finally {
-			setIsLoading(false);
-			setIsRefreshing(false);
-		}
+		const acknowledged = await isMonthClosingAcknowledged(
+			getCurrentYearMonth(),
+			userStore.getState().id,
+		);
+		setShowMonthClosingNotification(!acknowledged);
 	}, []);
+
+	const load = useCallback(
+		async (options?: { background?: boolean }) => {
+			const background = options?.background === true;
+			if (background) {
+				setIsRefreshing(true);
+			} else {
+				setIsLoading(true);
+			}
+			setErrorMessage(null);
+			void refreshMonthClosingNotification();
+
+			try {
+				const [nextSummary, nextGoals, nextProjection] = await Promise.all([
+					userService.getFinancialSummary(),
+					goalsService.listGoals(),
+					userService.getFinancialProjection(12),
+				]);
+
+				setSummary(nextSummary);
+				setGoals(nextGoals);
+				setProjection(nextProjection);
+				userStore
+					.getState()
+					.setFinancial(nextSummary.salary, nextSummary.balance);
+			} catch (error) {
+				setErrorMessage(
+					error instanceof Error
+						? error.message
+						: "Não foi possível carregar os dados financeiros.",
+				);
+			} finally {
+				setIsLoading(false);
+				setIsRefreshing(false);
+			}
+		},
+		[refreshMonthClosingNotification],
+	);
 
 	useEffect(() => {
 		void load();
@@ -112,6 +149,10 @@ export function useFinances() {
 		() => formatCurrency(summary.monthlyFixedExpenses),
 		[summary.monthlyFixedExpenses],
 	);
+	const totalExpensesLabel = useMemo(
+		() => formatCurrency(summary.totalMonthlyExpenses),
+		[summary.totalMonthlyExpenses],
+	);
 	const surplusLabel = useMemo(() => {
 		const value = summary.monthlySurplus;
 		const formatted = formatCurrency(Math.abs(value));
@@ -120,6 +161,11 @@ export function useFinances() {
 	const draftDisplay = useMemo(
 		() => (draftDigits ? formatCurrencyFromDigits(draftDigits) : ""),
 		[draftDigits],
+	);
+	const monthClosingDraftDisplay = useMemo(
+		() =>
+			monthClosingDigits ? formatCurrencyFromDigits(monthClosingDigits) : "",
+		[monthClosingDigits],
 	);
 
 	const openEdit = useCallback(
@@ -177,6 +223,105 @@ export function useFinances() {
 			setIsSaving(false);
 		}
 	}, [draftDigits, editingField, isSaving, load]);
+
+	const openMonthClosing = useCallback(async () => {
+		const requestId = ++monthClosingRequestIdRef.current;
+		setIsMonthClosingModalOpen(true);
+		setIsLoadingMonthClosing(true);
+		setMonthClosingError(null);
+		setMonthClosingData(null);
+
+		try {
+			const result = await userService.getPreviousMonthBalance();
+			if (requestId !== monthClosingRequestIdRef.current) {
+				return;
+			}
+
+			if (result) {
+				setMonthClosingData(result);
+				setMonthClosingDigits(
+					String(Math.max(0, Math.round(result.closingBalance * 100))),
+				);
+			} else {
+				setMonthClosingError(
+					"Não foi possível calcular o saldo do mês anterior.",
+				);
+				setMonthClosingDigits(
+					String(Math.max(0, Math.round(summary.balance * 100))),
+				);
+			}
+		} catch (error) {
+			if (requestId !== monthClosingRequestIdRef.current) {
+				return;
+			}
+			setMonthClosingError(
+				error instanceof Error
+					? error.message
+					: "Não foi possível consultar o saldo do mês anterior.",
+			);
+			setMonthClosingDigits(
+				String(Math.max(0, Math.round(summary.balance * 100))),
+			);
+		} finally {
+			if (requestId === monthClosingRequestIdRef.current) {
+				setIsLoadingMonthClosing(false);
+			}
+		}
+	}, [summary.balance]);
+
+	const closeMonthClosing = useCallback(() => {
+		if (isSaving) {
+			return;
+		}
+		monthClosingRequestIdRef.current += 1;
+		setIsMonthClosingModalOpen(false);
+		setIsLoadingMonthClosing(false);
+		setMonthClosingData(null);
+		setMonthClosingDigits("");
+		setMonthClosingError(null);
+	}, [isSaving]);
+
+	const setMonthClosingDraft = useCallback((value: string) => {
+		setMonthClosingDigits(extractCurrencyDigits(value));
+	}, []);
+
+	const confirmMonthClosing = useCallback(async () => {
+		if (isSaving || isLoadingMonthClosing) {
+			return;
+		}
+
+		const nextValue = currencyDigitsToNumber(monthClosingDigits);
+		if (nextValue < 0) {
+			Alert.alert("Valor inválido", "Informe um valor válido.");
+			return;
+		}
+
+		setIsSaving(true);
+		setErrorMessage(null);
+		setMonthClosingError(null);
+
+		try {
+			await userService.updateFinancial({ balance: nextValue });
+			await acknowledgeMonthClosing(
+				getCurrentYearMonth(),
+				userStore.getState().id,
+			);
+			setShowMonthClosingNotification(false);
+			setIsMonthClosingModalOpen(false);
+			setMonthClosingData(null);
+			setMonthClosingDigits("");
+			await load({ background: true });
+		} catch (error) {
+			const message =
+				error instanceof Error
+					? error.message
+					: "Não foi possível salvar os dados.";
+			setMonthClosingError(message);
+			setErrorMessage(message);
+		} finally {
+			setIsSaving(false);
+		}
+	}, [isLoadingMonthClosing, isSaving, load, monthClosingDigits]);
 
 	const createGoal = useCallback(
 		async (input: CreateGoalInput) => {
@@ -252,15 +397,27 @@ export function useFinances() {
 		balanceLabel,
 		salaryLabel,
 		fixedExpensesLabel,
+		totalExpensesLabel,
 		surplusLabel,
 		surplusPositive: summary.monthlySurplus >= 0,
 		variableExpensesCount: summary.variableExpensesCount,
+		hasEstimatedVariableExpenses: summary.monthlyEstimatedVariableExpenses > 0,
 		editingField,
 		draftDisplay,
 		openEdit,
 		closeEdit,
 		setDraft,
 		saveEdit,
+		showMonthClosingNotification,
+		isMonthClosingModalOpen,
+		isLoadingMonthClosing,
+		monthClosingData,
+		monthClosingDraftDisplay,
+		monthClosingError,
+		openMonthClosing,
+		closeMonthClosing,
+		setMonthClosingDraft,
+		confirmMonthClosing,
 		createGoal,
 		updateGoal,
 		deleteGoal,

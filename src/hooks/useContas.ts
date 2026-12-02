@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import type { FinancialSummary } from "@domain/finances";
 import type {
 	CreateRecurringInput,
 	RecurringTransaction,
@@ -7,6 +8,7 @@ import type {
 } from "@domain/recurring";
 import { chatService } from "@services/chat.service";
 import { recurringService } from "@services/recurring.service";
+import { userService } from "@services/user.service";
 import { toYearMonth } from "@utils/parseApiDateTime";
 import {
 	isRecurringDueOnDate,
@@ -61,20 +63,28 @@ function mapContas(
 
 export function useContas() {
 	const [items, setItems] = useState<ContaListItem[]>([]);
+	const [summary, setSummary] = useState<FinancialSummary | null>(null);
 	const [isLoading, setIsLoading] = useState(true);
+	const [isRefreshing, setIsRefreshing] = useState(false);
 	const [isMutating, setIsMutating] = useState(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-	const load = useCallback(async () => {
-		setIsLoading(true);
+	const load = useCallback(async (options?: { background?: boolean }) => {
+		const background = options?.background === true;
+		if (background) {
+			setIsRefreshing(true);
+		} else {
+			setIsLoading(true);
+		}
 		setErrorMessage(null);
 
 		const now = new Date();
 
 		try {
-			const [recurring, monthly] = await Promise.all([
+			const [recurring, monthly, nextSummary] = await Promise.all([
 				recurringService.listRecurring(),
 				chatService.listCostsByMonth(now.getMonth() + 1, now.getFullYear()),
+				userService.getFinancialSummary().catch(() => null),
 			]);
 
 			const paidIds = new Set(
@@ -84,6 +94,9 @@ export function useContas() {
 			);
 
 			setItems(mapContas(recurring, paidIds, now));
+			if (nextSummary) {
+				setSummary(nextSummary);
+			}
 		} catch (error) {
 			setErrorMessage(
 				error instanceof Error
@@ -93,6 +106,7 @@ export function useContas() {
 			setItems([]);
 		} finally {
 			setIsLoading(false);
+			setIsRefreshing(false);
 		}
 	}, []);
 
@@ -161,7 +175,7 @@ export function useContas() {
 					month: toYearMonth(),
 					amount,
 				});
-				await load();
+				await load({ background: true });
 
 				const now = new Date();
 				const monthly = await chatService.listCostsByMonth(
@@ -213,7 +227,7 @@ export function useContas() {
 					amount: item.amount,
 				});
 			}
-			await load();
+			await load({ background: true });
 		} catch (error) {
 			setErrorMessage(
 				error instanceof Error
@@ -233,7 +247,7 @@ export function useContas() {
 
 			try {
 				await recurringService.createRecurring(input);
-				await load();
+				await load({ background: true });
 			} catch (error) {
 				setErrorMessage(
 					error instanceof Error
@@ -255,7 +269,7 @@ export function useContas() {
 
 			try {
 				await recurringService.updateRecurring(input);
-				await load();
+				await load({ background: true });
 			} catch (error) {
 				setErrorMessage(
 					error instanceof Error
@@ -277,7 +291,7 @@ export function useContas() {
 
 			try {
 				await recurringService.deleteRecurring(id);
-				await load();
+				await load({ background: true });
 			} catch (error) {
 				setErrorMessage(
 					error instanceof Error
@@ -294,12 +308,14 @@ export function useContas() {
 
 	return {
 		items,
+		summary,
 		dueToday,
 		fixedItems,
 		variableItems,
 		incomeFixedItems,
 		incomeVariableItems,
 		isLoading,
+		isRefreshing,
 		isMutating,
 		errorMessage,
 		reload: load,

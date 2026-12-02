@@ -4,8 +4,21 @@ export type FinancialSummary = {
 	monthlyFixedIncome: number;
 	totalMonthlyIncome: number;
 	monthlyFixedExpenses: number;
+	monthlyEstimatedVariableExpenses: number;
+	totalMonthlyExpenses: number;
 	monthlySurplus: number;
 	variableExpensesCount: number;
+};
+
+export type PreviousMonthBalance = {
+	referenceMonth: string;
+	currentBalance: number;
+	salary: number;
+	totalIncome: number;
+	totalExpense: number;
+	totalPlannedIncome: number;
+	totalPlannedExpense: number;
+	closingBalance: number;
 };
 
 export type ProjectionAmountType = "FIXED" | "VARIABLE";

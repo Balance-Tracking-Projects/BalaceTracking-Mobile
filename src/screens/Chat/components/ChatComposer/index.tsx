@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { ScrollView, type TextInput } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, ScrollView, type TextInput } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
 	useAnimatedStyle,
 	useSharedValue,
@@ -83,6 +84,7 @@ export function ChatComposer({
 	const hasText = value.trim().length > 0;
 	const actionDisabled = isSubmitting;
 	const showPendingAudio = Boolean(pendingAudio);
+	const isProcessingAudio = showPendingAudio && isSubmitting;
 	const isMicMode = !showPendingAudio && !hasText;
 
 	const handleSelectSuggestion = (title: string) => {
@@ -133,7 +135,7 @@ export function ChatComposer({
 	}, [isRecording, micScale]);
 
 	const handleMicPressIn = () => {
-		if (actionDisabled || !isMicMode) {
+		if (actionDisabled || !isMicMode || holdActiveRef.current) {
 			return;
 		}
 
@@ -150,10 +152,30 @@ export function ChatComposer({
 
 		holdActiveRef.current = false;
 		micScale.value = withTiming(1, { duration: 120 });
-		if (isRecording) {
-			onStopRecording();
-		}
+		onStopRecording();
 	};
+
+	const handleMicPressInRef = useRef(handleMicPressIn);
+	handleMicPressInRef.current = handleMicPressIn;
+	const handleMicPressOutRef = useRef(handleMicPressOut);
+	handleMicPressOutRef.current = handleMicPressOut;
+
+	const micGesture = useMemo(
+		() =>
+			Gesture.Pan()
+				.enabled(isMicMode && !actionDisabled)
+				.minDistance(0)
+				.hitSlop(12)
+				.shouldCancelWhenOutside(false)
+				.runOnJS(true)
+				.onBegin(() => {
+					handleMicPressInRef.current();
+				})
+				.onFinalize(() => {
+					handleMicPressOutRef.current();
+				}),
+		[actionDisabled, isMicMode],
+	);
 
 	const handleActionPress = () => {
 		if (actionDisabled || isMicMode) {
@@ -225,93 +247,134 @@ export function ChatComposer({
 					paddingHorizontal="s10"
 					paddingVertical="s8"
 				>
-					{showPendingAudio && pendingAudio ? (
+					{isProcessingAudio ? (
 						<Box
+							accessibilityLabel="Processando áudio"
+							accessibilityRole="progressbar"
 							alignItems="center"
 							flex={1}
 							flexDirection="row"
-							gap="s8"
-							style={{ minWidth: 0 }}
+							gap="s10"
+							justifyContent="center"
+							minHeight={ACTION_SIZE}
+							paddingHorizontal="s8"
 						>
-							<ChatAudioBubble
-								audioUri={pendingAudio.uri}
-								compact
-								durationLabel={pendingAudio.durationLabel}
-								durationMillis={pendingAudio.durationMillis}
-								messageId={PENDING_AUDIO_MESSAGE_ID}
-							/>
-							<Animated.View style={trashAnimatedStyle}>
+							<ActivityIndicator color={theme.colors.white} size="small" />
+							<Text color="whiteMuted" fontWeight="medium" preset="body_14/20">
+								Processando áudio...
+							</Text>
+						</Box>
+					) : (
+						<>
+							{showPendingAudio && pendingAudio ? (
+								<Box
+									alignItems="center"
+									flex={1}
+									flexDirection="row"
+									gap="s8"
+									style={{ minWidth: 0 }}
+								>
+									<ChatAudioBubble
+										audioUri={pendingAudio.uri}
+										compact
+										durationLabel={pendingAudio.durationLabel}
+										durationMillis={pendingAudio.durationMillis}
+										messageId={PENDING_AUDIO_MESSAGE_ID}
+									/>
+									<Animated.View style={trashAnimatedStyle}>
+										<TouchableOpacityBox
+											accessibilityLabel="Descartar áudio"
+											accessibilityRole="button"
+											alignItems="center"
+											backgroundColor="midnight"
+											borderRadius="s50"
+											disabled={actionDisabled}
+											height={ACTION_SIZE}
+											justifyContent="center"
+											onPress={handleDiscard}
+											style={{ opacity: actionDisabled ? 0.5 : 1 }}
+											width={ACTION_SIZE}
+										>
+											<Icon
+												color="white"
+												icon="Trash"
+												size={ICON_SIZE}
+												strokeWidth={ICON_STROKE_WIDTH}
+											/>
+										</TouchableOpacityBox>
+									</Animated.View>
+								</Box>
+							) : (
+								<Box flex={1} justifyContent="center" minHeight={ACTION_SIZE}>
+									<InputBox
+										ref={inputRef}
+										color="white"
+										editable={!isRecording && !isSubmitting}
+										fontFamily={INPUT_FONT_FAMILY}
+										fontSize={INPUT_PRESET.fontSize}
+										onChangeText={handleChangeText}
+										onSubmitEditing={hasText ? onSend : undefined}
+										placeholder={
+											isRecording ? "Gravando áudio..." : "Digite sua mensagem..."
+										}
+										placeholderTextColor={theme.colors.neutral__06}
+										returnKeyType="send"
+										selection={selection}
+										selectionColor={theme.colors.primary}
+										value={value}
+									/>
+								</Box>
+							)}
+
+							{isMicMode ? (
+								<GestureDetector gesture={micGesture}>
+									<Animated.View style={micAnimatedStyle}>
+										<Box
+											accessibilityLabel={actionLabel}
+											accessibilityRole="button"
+											alignItems="center"
+											backgroundColor={isRecording ? "primary" : "midnight"}
+											borderRadius="s50"
+											height={ACTION_SIZE}
+											justifyContent="center"
+											style={{ opacity: actionDisabled ? 0.5 : 1 }}
+											width={ACTION_SIZE}
+										>
+											<Icon
+												color="white"
+												icon={actionIcon}
+												size={ICON_SIZE}
+												strokeWidth={ICON_STROKE_WIDTH}
+											/>
+										</Box>
+									</Animated.View>
+								</GestureDetector>
+							) : (
 								<TouchableOpacityBox
-									accessibilityLabel="Descartar áudio"
+									accessibilityLabel={actionLabel}
 									accessibilityRole="button"
+									activeOpacity={0.85}
 									alignItems="center"
 									backgroundColor="midnight"
 									borderRadius="s50"
 									disabled={actionDisabled}
 									height={ACTION_SIZE}
+									hitSlop={12}
 									justifyContent="center"
-									onPress={handleDiscard}
+									onPress={handleActionPress}
 									style={{ opacity: actionDisabled ? 0.5 : 1 }}
 									width={ACTION_SIZE}
 								>
 									<Icon
 										color="white"
-										icon="Trash"
+										icon={actionIcon}
 										size={ICON_SIZE}
 										strokeWidth={ICON_STROKE_WIDTH}
 									/>
 								</TouchableOpacityBox>
-							</Animated.View>
-						</Box>
-					) : (
-						<Box flex={1} justifyContent="center" minHeight={ACTION_SIZE}>
-							<InputBox
-								ref={inputRef}
-								color="white"
-								editable={!isRecording && !isSubmitting}
-								fontFamily={INPUT_FONT_FAMILY}
-								fontSize={INPUT_PRESET.fontSize}
-								onChangeText={handleChangeText}
-								onSubmitEditing={hasText ? onSend : undefined}
-								placeholder={
-									isRecording ? "Gravando áudio..." : "Digite sua mensagem..."
-								}
-								placeholderTextColor={theme.colors.neutral__06}
-								returnKeyType="send"
-								selection={selection}
-								selectionColor={theme.colors.primary}
-								value={value}
-							/>
-						</Box>
+							)}
+						</>
 					)}
-
-					<Animated.View style={isMicMode ? micAnimatedStyle : undefined}>
-						<TouchableOpacityBox
-							accessibilityLabel={actionLabel}
-							accessibilityRole="button"
-							activeOpacity={0.85}
-							alignItems="center"
-							backgroundColor={isRecording ? "primary" : "midnight"}
-							borderRadius="s50"
-							delayPressIn={0}
-							disabled={actionDisabled}
-							height={ACTION_SIZE}
-							hitSlop={12}
-							justifyContent="center"
-							onPress={isMicMode ? undefined : handleActionPress}
-							onPressIn={isMicMode ? handleMicPressIn : undefined}
-							onPressOut={isMicMode ? handleMicPressOut : undefined}
-							style={{ opacity: actionDisabled ? 0.5 : 1 }}
-							width={ACTION_SIZE}
-						>
-							<Icon
-								color="white"
-								icon={actionIcon}
-								size={ICON_SIZE}
-								strokeWidth={ICON_STROKE_WIDTH}
-							/>
-						</TouchableOpacityBox>
-					</Animated.View>
 				</Box>
 			</Box>
 		</Box>

@@ -136,4 +136,5 @@ export type ChatUiMessage = {
 	audioProgress?: number;
 	time?: string;
 	status?: "sending" | "sent" | "error";
+	animateEntrance?: boolean;
 };

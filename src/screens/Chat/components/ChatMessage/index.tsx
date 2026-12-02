@@ -65,7 +65,10 @@ export function ChatMessage({ message }: ChatMessageProps) {
 						{message.text}
 					</Text>
 				) : null}
-				<ChatCostCard cost={message.cost} />
+				<ChatCostCard
+					animateEntrance={message.animateEntrance}
+					cost={message.cost}
+				/>
 			</Box>
 		);
 	}

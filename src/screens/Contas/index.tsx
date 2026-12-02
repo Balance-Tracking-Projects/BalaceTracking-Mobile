@@ -18,9 +18,11 @@ import { Box, TouchableOpacityBox } from "@components/Box";
 import { Button } from "@components/Button";
 import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
+import type { FinancialSummary } from "@domain/finances";
 import { useContas, type ContaListItem } from "@hooks/useContas";
 import type { TAppStackNavigationProp } from "@routes/types";
 import { entryHighlightStore } from "@store/entryHighlightStore";
+import { tabPageStore } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
 import {
 	currencyDigitsToNumber,
@@ -374,6 +376,107 @@ function EmptyList({ label }: { label: string }) {
 	);
 }
 
+type ContasSummaryCardProps = {
+	summary: FinancialSummary;
+	hideValues: boolean;
+	formatCurrency: (value?: number) => string;
+};
+
+function ContasSummaryCard({
+	summary,
+	hideValues,
+	formatCurrency,
+}: ContasSummaryCardProps) {
+	const totalLabel = hideValues
+		? HIDDEN_VALUE
+		: formatCurrency(summary.totalMonthlyExpenses);
+	const fixedLabel = hideValues
+		? HIDDEN_VALUE
+		: formatCurrency(summary.monthlyFixedExpenses);
+	const variableLabel = hideValues
+		? HIDDEN_VALUE
+		: summary.monthlyEstimatedVariableExpenses > 0
+			? `~${formatCurrency(summary.monthlyEstimatedVariableExpenses)}`
+			: formatCurrency(0);
+
+	return (
+		<Box
+			backgroundColor="surface"
+			borderRadius="s20"
+			gap="s12"
+			padding="s16"
+			style={{ borderColor: theme.colors.border, borderWidth: 1 }}
+		>
+			<Box gap="s4">
+				<Text
+					color="textSecondary"
+					fontWeight="semibold"
+					preset="body_12/14"
+				>
+					GASTOS DO MÊS
+				</Text>
+				<Text
+					adjustsFontSizeToFit
+					color="textPrimary"
+					fontWeight="bold"
+					minimumFontScale={0.75}
+					numberOfLines={1}
+					preset="headline_24/32"
+				>
+					{totalLabel}
+				</Text>
+			</Box>
+
+			<Box
+				height={StyleSheet.hairlineWidth}
+				style={{ backgroundColor: theme.colors.border }}
+			/>
+
+			<Box alignItems="center" flexDirection="row" gap="s12">
+				<Box flex={1} gap="s2">
+					<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+						Fixos
+					</Text>
+					<Text
+						adjustsFontSizeToFit
+						color="textPrimary"
+						fontWeight="semibold"
+						minimumFontScale={0.8}
+						numberOfLines={1}
+						preset="body_14/20"
+					>
+						{fixedLabel}
+					</Text>
+				</Box>
+
+				<Box
+					alignSelf="stretch"
+					style={{
+						backgroundColor: theme.colors.border,
+						width: StyleSheet.hairlineWidth,
+					}}
+				/>
+
+				<Box flex={1} gap="s2">
+					<Text color="textSecondary" fontWeight="regular" preset="body_12/14">
+						Variáveis estimados
+					</Text>
+					<Text
+						adjustsFontSizeToFit
+						color="textPrimary"
+						fontWeight="semibold"
+						minimumFontScale={0.8}
+						numberOfLines={1}
+						preset="body_14/20"
+					>
+						{variableLabel}
+					</Text>
+				</Box>
+			</Box>
+		</Box>
+	);
+}
+
 type ContasTableCardProps = {
 	title: string;
 	fixedItems: ContaListItem[];
@@ -564,12 +667,14 @@ export function Contas() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
 	const insets = useSafeAreaInsets();
 	const {
+		summary,
 		dueToday,
 		fixedItems,
 		variableItems,
 		incomeFixedItems,
 		incomeVariableItems,
 		isLoading,
+		isRefreshing,
 		isMutating,
 		errorMessage,
 		reload,
@@ -587,6 +692,9 @@ export function Contas() {
 	const [highlightedId, setHighlightedId] = useState<string | null>(null);
 	const scrollRef = useRef<ScrollView>(null);
 	const rowOffsetRef = useRef<Record<string, number>>({});
+	const reloadRef = useRef(reload);
+	reloadRef.current = reload;
+	const didFocusOnceRef = useRef(false);
 	const highlightRequestId = entryHighlightStore((state) => state.requestId);
 	const highlightEntryId = entryHighlightStore((state) => state.entryId);
 	const highlightRecurringId = entryHighlightStore((state) => state.recurringId);
@@ -598,9 +706,24 @@ export function Contas() {
 
 	useFocusEffect(
 		useCallback(() => {
-			void reload();
-		}, [reload]),
+			if (!didFocusOnceRef.current) {
+				didFocusOnceRef.current = true;
+				return;
+			}
+			if (tabPageStore.getState().activePage === "contas") {
+				void reloadRef.current({ background: true });
+			}
+		}, []),
 	);
+
+	useEffect(() => {
+		const unsubscribe = tabPageStore.subscribe((state, previous) => {
+			if (state.activePage === "contas" && previous.activePage !== "contas") {
+				void reloadRef.current({ background: true });
+			}
+		});
+		return unsubscribe;
+	}, []);
 
 	useEffect(() => {
 		if (!highlightRequestId || !highlightTargetId) {
@@ -724,9 +847,9 @@ export function Contas() {
 					refreshControl={
 						<RefreshControl
 							onRefresh={() => {
-								void reload();
+								void reload({ background: true });
 							}}
-							refreshing={isLoading}
+							refreshing={isRefreshing}
 							tintColor={theme.colors.primary}
 						/>
 					}
@@ -746,6 +869,14 @@ export function Contas() {
 						</Box>
 					) : (
 						<>
+							{summary ? (
+								<ContasSummaryCard
+									formatCurrency={formatCurrency}
+									hideValues={hideValues}
+									summary={summary}
+								/>
+							) : null}
+
 							<Box gap="s12">
 								<Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
 									Para hoje

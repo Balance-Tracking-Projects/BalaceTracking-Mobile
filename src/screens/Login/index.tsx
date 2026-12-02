@@ -94,24 +94,16 @@ export function Login() {
 				</TouchableOpacityBox>
 			</Box>
 			<KeyboardScreen
+				contentContainerStyle={{
+					paddingBottom: isKeyboardVisible
+						? theme.spacing.s16
+						: Math.max(insets.bottom, theme.spacing.s24),
+				}}
 				testID="signin-keyboard-screen"
-				footer={
-					<LoginFooter
-						canSubmit={canSubmit}
-						isBiometricEnabled={isBiometricEnabled}
-						isKeyboardVisible={isKeyboardVisible}
-						isSubmitting={isSubmitting}
-						onBiometricLogin={() => {
-							void performBiometricLogin();
-						}}
-						onCreateAccount={() => navigation.navigate("createAccount")}
-						onSubmit={submit}
-					/>
-				}
 			>
 				<Box
-					flex={1}
-					justifyContent="center"
+					flex={isKeyboardVisible ? undefined : 1}
+					justifyContent={isKeyboardVisible ? "flex-start" : "center"}
 					paddingHorizontal="s24"
 					paddingTop="s16"
 				>
@@ -150,6 +142,18 @@ export function Login() {
 						password={password}
 					/>
 				</Box>
+
+				<LoginFooter
+					canSubmit={canSubmit}
+					isBiometricEnabled={isBiometricEnabled}
+					isKeyboardVisible={isKeyboardVisible}
+					isSubmitting={isSubmitting}
+					onBiometricLogin={() => {
+						void performBiometricLogin();
+					}}
+					onCreateAccount={() => navigation.navigate("createAccount")}
+					onSubmit={submit}
+				/>
 			</KeyboardScreen>
 		</ScreenBackground>
 	);

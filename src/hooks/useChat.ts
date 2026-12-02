@@ -121,6 +121,7 @@ function appendCostResponse(
 			role: "assistant",
 			type: "cost",
 			cost: result.cost,
+			animateEntrance: true,
 		});
 		return;
 	}
@@ -134,6 +135,7 @@ function appendCostResponse(
 		role: "assistant",
 		type: "text",
 		text: result.message,
+		animateEntrance: true,
 	});
 }
 

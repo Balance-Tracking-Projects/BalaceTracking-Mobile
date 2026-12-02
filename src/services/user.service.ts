@@ -32,6 +32,7 @@ import {
 import type {
 	FinancialProjectionMonth,
 	FinancialSummary,
+	PreviousMonthBalance,
 	ProjectionAmountType,
 	ProjectionGoalRef,
 	ProjectionRecurringItem,
@@ -42,6 +43,8 @@ const AUTH_LOGIN_PATH = "/auth/login";
 const CUSTOMER_FINANCIAL_PATH = "/customer/financial";
 const CUSTOMER_FINANCIAL_SUMMARY_PATH = "/customer/financial/summary";
 const CUSTOMER_FINANCIAL_PROJECTION_PATH = "/customer/financial/projection";
+const CUSTOMER_PREVIOUS_MONTH_BALANCE_PATH =
+	"/customer/financial/previous-month-balance";
 const CUSTOMER_BUDGET_PATH = "/customer/budget";
 const DEFAULT_TOKEN_TYPE = "Bearer";
 
@@ -333,13 +336,20 @@ function extractContent(payload: unknown): unknown {
 function parseFinancialSummary(payload: unknown): FinancialSummary {
 	const content = extractContent(payload);
 	const record = isRecord(content) ? content : {};
+	const monthlyFixedExpenses = asNumber(record.monthlyFixedExpenses) ?? 0;
+	const monthlyEstimatedVariableExpenses =
+		asNumber(record.monthlyEstimatedVariableExpenses) ?? 0;
 
 	return {
 		balance: asNumber(record.balance) ?? 0,
 		salary: asNumber(record.salary) ?? 0,
 		monthlyFixedIncome: asNumber(record.monthlyFixedIncome) ?? 0,
 		totalMonthlyIncome: asNumber(record.totalMonthlyIncome) ?? 0,
-		monthlyFixedExpenses: asNumber(record.monthlyFixedExpenses) ?? 0,
+		monthlyFixedExpenses,
+		monthlyEstimatedVariableExpenses,
+		totalMonthlyExpenses:
+			asNumber(record.totalMonthlyExpenses) ??
+			monthlyFixedExpenses + monthlyEstimatedVariableExpenses,
 		monthlySurplus: asNumber(record.monthlySurplus) ?? 0,
 		variableExpensesCount: asNumber(record.variableExpensesCount) ?? 0,
 	};
@@ -429,6 +439,44 @@ function parseProjectionMonth(value: unknown): FinancialProjectionMonth | undefi
 		expenses,
 		goals,
 	};
+}
+
+function parsePreviousMonthBalance(
+	payload: unknown,
+): PreviousMonthBalance | null {
+	const content = extractContent(payload);
+	if (!isRecord(content)) {
+		return null;
+	}
+
+	const closingBalance = asNumber(content.closingBalance);
+	if (closingBalance === undefined) {
+		return null;
+	}
+
+	return {
+		referenceMonth: asString(content.referenceMonth) ?? "",
+		currentBalance: asNumber(content.currentBalance) ?? 0,
+		salary: asNumber(content.salary) ?? 0,
+		totalIncome: asNumber(content.totalIncome) ?? 0,
+		totalExpense: asNumber(content.totalExpense) ?? 0,
+		totalPlannedIncome: asNumber(content.totalPlannedIncome) ?? 0,
+		totalPlannedExpense: asNumber(content.totalPlannedExpense) ?? 0,
+		closingBalance,
+	};
+}
+
+/** GET /customer/financial/previous-month-balance */
+export async function getPreviousMonthBalance(): Promise<PreviousMonthBalance | null> {
+	try {
+		const response = await apiConfig.get<unknown>(
+			CUSTOMER_PREVIOUS_MONTH_BALANCE_PATH,
+		);
+		return parsePreviousMonthBalance(response.data);
+	} catch (error) {
+		recordServiceError("getPreviousMonthBalance", error);
+		throw toServiceError(error);
+	}
 }
 
 /** GET /customer/financial/summary */
@@ -559,6 +607,7 @@ export const userService = {
 	updateFinancial,
 	saveFinancial,
 	getFinancial,
+	getPreviousMonthBalance,
 	getFinancialSummary,
 	getFinancialProjection,
 	getBudget,
