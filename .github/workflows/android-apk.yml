@@ -3,10 +3,22 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Criar GitHub Release com o APK gerado"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Tag da release (opcional; vazio usa v<expo.version> do app.json)"
+        type: string
+        required: false
 
 jobs:
   build:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -68,3 +80,43 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Prepare release asset
+        id: release_meta
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TRIMMED_TAG="$(printf '%s' "$INPUT_RELEASE_TAG" | xargs)"
+            if [[ -n "$TRIMMED_TAG" ]]; then
+              TAG="$TRIMMED_TAG"
+            else
+              VERSION="$(node -p "require('./app.json').expo.version")"
+              TAG="v${VERSION}"
+            fi
+          fi
+
+          APK_SRC="$(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [[ -z "$APK_SRC" ]]; then
+            echo "No APK found in android/app/build/outputs/apk/release" >&2
+            exit 1
+          fi
+
+          mkdir -p release-assets
+          APK_DST="release-assets/balancio-${TAG}.apk"
+          cp "$APK_SRC" "$APK_DST"
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${APK_DST}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: "Balancio ${{ steps.release_meta.outputs.tag }}"
+          files: ${{ steps.release_meta.outputs.apk_path }}
+          generate_release_notes: true

@@ -75,3 +75,17 @@ EXPO_PUBLIC_ONESIGNAL_APP_ID=seu-app-id
 `EnvConfig.BASE_URL` em `src/config/env.config.ts` (vazio por enquanto).
 
 Conta: `src/services/user.service.ts` (`POST /auth/register`, `POST /auth/login`). Sem `device_id` no body.
+
+## Release (Android APK)
+
+O workflow `.github/workflows/android-apk.yml` gera o APK em pushes na `main` (apenas artifact) e publica automaticamente uma GitHub Release com o arquivo `balancio-<tag>.apk` quando uma tag `v*` é enviada.
+
+1. Atualize `expo.version` e `expo.android.versionCode` no `app.json` e envie para a `main`.
+2. Crie e envie a tag:
+
+```bash
+git tag v1.1.2
+git push origin v1.1.2
+```
+
+Também é possível gerar manualmente pelo GitHub em **Actions > Build Android APK > Run workflow**, marcando **Criar GitHub Release com o APK gerado** (o campo `release_tag` é opcional; se vazio, usa `v<expo.version>` do `app.json`).
