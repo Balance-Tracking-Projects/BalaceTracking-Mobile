@@ -78,7 +78,7 @@ Conta: `src/services/user.service.ts` (`POST /auth/register`, `POST /auth/login`
 
 ## Release (Android APK)
 
-O workflow `.github/workflows/android-apk.yml` gera o APK em pushes na `main` (apenas artifact) e publica automaticamente uma GitHub Release com o arquivo `balancio-<tag>.apk` quando uma tag `v*` é enviada.
+O workflow `.github/workflows/android-apk.yml` é disparado automaticamente quando uma tag `v*` é enviada, gerando o APK e publicando uma GitHub Release com o arquivo `balancio-<tag>.apk`.
 
 1. Atualize `expo.version` e `expo.android.versionCode` no `app.json` e envie para a `main`.
 2. Crie e envie a tag:
