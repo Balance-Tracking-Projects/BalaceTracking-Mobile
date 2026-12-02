@@ -486,14 +486,9 @@ export function Finances({ embedded = false }: FinancesProps) {
 						</Box>
 
 						<Box
-							backgroundColor="surface"
+							backgroundColor={surplusPositive ? "success" : "error"}
 							borderRadius="s16"
 							padding="s16"
-							style={{
-								backgroundColor: surplusPositive
-									? "rgba(114, 166, 148, 0.92)"
-									: "rgba(220, 80, 80, 0.92)",
-							}}
 						>
 							<Box
 								alignItems="center"
