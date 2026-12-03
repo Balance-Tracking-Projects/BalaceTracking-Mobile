@@ -24,6 +24,16 @@ import {
 const AUDIO_MIME_TYPE = "audio/mp4";
 /** Página inicial ao abrir o chat. Refresh carrega page+1, page+2… */
 const INITIAL_HISTORY_PAGE = 0;
+export const MAX_RECORDING_DURATION_MS = 10_000;
+const RECORDING_TICK_MS = 100;
+const NOTIFICATION_DURATION_MS = 4_000;
+const SEND_ERROR_NOTIFICATION_MESSAGE =
+	"Erro ao enviar mensagem. Tente novamente.";
+
+export type ChatNotification = {
+	id: number;
+	message: string;
+};
 
 export type PendingChatAudio = {
 	uri: string;
@@ -155,13 +165,17 @@ export function useChat() {
 		null,
 	);
 	const [isSubmitting, setIsSubmitting] = useState(false);
+	const [isSubmittingAudio, setIsSubmittingAudio] = useState(false);
 	const [isLoadingHistory, setIsLoadingHistory] = useState(() => {
 		return chatMessagesStore.getState().messages.length === 0;
 	});
 	const [isRefreshingHistory, setIsRefreshingHistory] = useState(false);
 	const [hasMoreHistory, setHasMoreHistory] = useState(true);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+	const [notification, setNotification] = useState<ChatNotification | null>(null);
 	const [isRecordingUi, setIsRecordingUi] = useState(false);
+	const [recordingDurationMs, setRecordingDurationMs] = useState(0);
+	const [maxDurationReached, setMaxDurationReached] = useState(false);
 
 	const loadedPageRef = useRef(-1);
 	const hasMoreRef = useRef(true);
@@ -169,51 +183,123 @@ export function useChat() {
 	const micPermissionGrantedRef = useRef(false);
 	const isMountedRef = useRef(true);
 	const suggestionsRequestIdRef = useRef(0);
+	const historyRequestIdRef = useRef(0);
+	const inFlightHistoryRef = useRef<Promise<void> | null>(null);
+	const notificationIdRef = useRef(0);
+	const notificationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
+	);
+	const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+	const recordingStartedAtRef = useRef(0);
+	const isStoppingRecordingRef = useRef(false);
+	const stopAndSendAfterStartRef = useRef(false);
 	const recordBeepPlayerRef = useRef<ReturnType<typeof createAudioPlayer> | null>(
 		null,
 	);
+	const recordStopBeepPlayerRef = useRef<ReturnType<
+		typeof createAudioPlayer
+	> | null>(null);
 
 	useEffect(() => {
 		isMountedRef.current = true;
 		return () => {
 			isMountedRef.current = false;
+			if (notificationTimeoutRef.current) {
+				clearTimeout(notificationTimeoutRef.current);
+				notificationTimeoutRef.current = null;
+			}
+			if (recordingTimerRef.current) {
+				clearInterval(recordingTimerRef.current);
+				recordingTimerRef.current = null;
+			}
 		};
 	}, []);
 
-	const loadInitialHistory = useCallback(async () => {
-		const { messages: storedMessages } = chatMessagesStore.getState();
-		if (storedMessages.length > 0) {
-			setIsLoadingHistory(false);
-			loadedPageRef.current = INITIAL_HISTORY_PAGE;
-			return;
+	const dismissNotification = useCallback(() => {
+		if (notificationTimeoutRef.current) {
+			clearTimeout(notificationTimeoutRef.current);
+			notificationTimeoutRef.current = null;
+		}
+		setNotification(null);
+	}, []);
+
+	const showNotification = useCallback((message: string) => {
+		if (notificationTimeoutRef.current) {
+			clearTimeout(notificationTimeoutRef.current);
+			notificationTimeoutRef.current = null;
 		}
 
-		setIsLoadingHistory(true);
+		const id = ++notificationIdRef.current;
+		setNotification({ id, message });
+		notificationTimeoutRef.current = setTimeout(() => {
+			notificationTimeoutRef.current = null;
+			setNotification((current) => (current?.id === id ? null : current));
+		}, NOTIFICATION_DURATION_MS);
+	}, []);
+
+	const reloadHistory = useCallback(async () => {
+		if (inFlightHistoryRef.current) {
+			return inFlightHistoryRef.current;
+		}
+
+		const requestId = ++historyRequestIdRef.current;
+		const hasExistingMessages = chatMessagesStore.getState().messages.length > 0;
+
+		if (!hasExistingMessages) {
+			setIsLoadingHistory(true);
+		}
 		setErrorMessage(null);
 		loadedPageRef.current = -1;
 		hasMoreRef.current = true;
 		setHasMoreHistory(true);
 
-		try {
-			const result = await chatService.getCostHistory(INITIAL_HISTORY_PAGE);
-			const mapped = mapHistoryItemsToMessages(result.items);
+		const run = (async () => {
+			try {
+				const result = await chatService.getCostHistory(INITIAL_HISTORY_PAGE);
+				const mapped = mapHistoryItemsToMessages(result.items);
 
-			loadedPageRef.current = INITIAL_HISTORY_PAGE;
-			hasMoreRef.current = result.hasMore && result.items.length > 0;
-			setHasMoreHistory(hasMoreRef.current);
-			setMessages(mapped);
-			setHistoryLoaded(true);
-		} catch (error) {
-			const message =
-				error instanceof Error
-					? error.message
-					: "Não foi possível carregar o histórico.";
-			setErrorMessage(message);
-			hasMoreRef.current = false;
-			setHasMoreHistory(false);
-		} finally {
-			setIsLoadingHistory(false);
-		}
+				if (
+					!isMountedRef.current ||
+					requestId !== historyRequestIdRef.current
+				) {
+					return;
+				}
+
+				loadedPageRef.current = INITIAL_HISTORY_PAGE;
+				hasMoreRef.current = result.hasMore && result.items.length > 0;
+				setHasMoreHistory(hasMoreRef.current);
+				setHistoryLoaded(true);
+				setMessages((current) => {
+					const sending = current.filter((item) => item.status === "sending");
+					return sending.length > 0 ? [...mapped, ...sending] : mapped;
+				});
+			} catch (error) {
+				if (
+					!isMountedRef.current ||
+					requestId !== historyRequestIdRef.current
+				) {
+					return;
+				}
+
+				if (!hasExistingMessages) {
+					const message =
+						error instanceof Error
+							? error.message
+							: "Não foi possível carregar o histórico.";
+					setErrorMessage(message);
+					hasMoreRef.current = false;
+					setHasMoreHistory(false);
+				}
+			} finally {
+				inFlightHistoryRef.current = null;
+				if (isMountedRef.current) {
+					setIsLoadingHistory(false);
+				}
+			}
+		})();
+
+		inFlightHistoryRef.current = run;
+		return run;
 	}, [setHistoryLoaded, setMessages]);
 
 	const refreshSuggestions = useCallback(async () => {
@@ -276,10 +362,6 @@ export function useChat() {
 		}
 	}, [isLoadingHistory, setMessages]);
 
-	useEffect(() => {
-		void loadInitialHistory();
-	}, [loadInitialHistory]);
-
 	const ensureMicrophonePermission = useCallback(async (): Promise<boolean> => {
 		if (micPermissionGrantedRef.current) {
 			return true;
@@ -324,6 +406,66 @@ export function useChat() {
 		}
 	}, []);
 
+	const playRecordStopBeep = useCallback(() => {
+		try {
+			const existing = recordStopBeepPlayerRef.current;
+			if (existing) {
+				existing.seekTo(0);
+				existing.play();
+				return;
+			}
+
+			const player = createAudioPlayer(
+				// eslint-disable-next-line @typescript-eslint/no-require-imports
+				require("../../assets/record-stop.wav"),
+			);
+			recordStopBeepPlayerRef.current = player;
+			player.play();
+		} catch {
+			// Som opcional — não bloqueia a gravação.
+		}
+	}, []);
+
+	const clearRecordingTimer = useCallback(() => {
+		if (recordingTimerRef.current) {
+			clearInterval(recordingTimerRef.current);
+			recordingTimerRef.current = null;
+		}
+		recordingStartedAtRef.current = 0;
+		setRecordingDurationMs(0);
+	}, []);
+
+	const startRecordingTimer = useCallback(
+		(onMaxReached: () => void) => {
+			if (recordingTimerRef.current) {
+				clearInterval(recordingTimerRef.current);
+				recordingTimerRef.current = null;
+			}
+
+			recordingStartedAtRef.current = Date.now();
+			setRecordingDurationMs(0);
+
+			recordingTimerRef.current = setInterval(() => {
+				const recorderDuration = recorder.getStatus().durationMillis ?? 0;
+				const wallDuration = Date.now() - recordingStartedAtRef.current;
+				const elapsed = Math.min(
+					MAX_RECORDING_DURATION_MS,
+					Math.max(recorderDuration, wallDuration),
+				);
+				setRecordingDurationMs(elapsed);
+
+				if (elapsed >= MAX_RECORDING_DURATION_MS) {
+					if (recordingTimerRef.current) {
+						clearInterval(recordingTimerRef.current);
+						recordingTimerRef.current = null;
+					}
+					onMaxReached();
+				}
+			}, RECORDING_TICK_MS);
+		},
+		[recorder],
+	);
+
 	useEffect(() => {
 		void ensureMicrophonePermission();
 		void setAudioModeAsync({
@@ -334,8 +476,15 @@ export function useChat() {
 		return () => {
 			const player = recordBeepPlayerRef.current;
 			recordBeepPlayerRef.current = null;
+			const stopPlayer = recordStopBeepPlayerRef.current;
+			recordStopBeepPlayerRef.current = null;
 			try {
 				player?.remove();
+			} catch {
+				// ignore
+			}
+			try {
+				stopPlayer?.remove();
 			} catch {
 				// ignore
 			}
@@ -381,23 +530,14 @@ export function useChat() {
 
 			appendCostResponse(appendMessage, result);
 			void refreshSuggestions();
-		} catch (error) {
-			const message =
-				error instanceof Error
-					? error.message
-					: "Não foi possível enviar a mensagem.";
-			setErrorMessage(message);
+		} catch {
 			setMessages((current) =>
-				current.map((item) =>
-					item.id === userMessageId ? { ...item, status: "error" } : item,
-				),
+				current.filter((item) => item.id !== userMessageId),
 			);
-			appendMessage({
-				id: createMessageId(),
-				role: "assistant",
-				type: "text",
-				text: message,
-			});
+			setPendingAudio(null);
+			setMaxDurationReached(false);
+			setErrorMessage(SEND_ERROR_NOTIFICATION_MESSAGE);
+			showNotification(SEND_ERROR_NOTIFICATION_MESSAGE);
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -409,11 +549,85 @@ export function useChat() {
 		recorder,
 		refreshSuggestions,
 		setMessages,
+		showNotification,
 	]);
 
 	const isRecordingSessionRef = useRef(false);
 	const stopAfterStartRef = useRef(false);
 	const cancelAfterStartRef = useRef(false);
+	const stopRecordingRef = useRef<
+		(options?: { reachedMaxDuration?: boolean }) => Promise<void>
+	>(async () => {});
+
+	const submitAudio = useCallback(
+		async (audio: PendingChatAudio) => {
+			if (isSubmitting) {
+				return;
+			}
+
+			const { uri, durationMillis, durationLabel } = audio;
+			setIsSubmitting(true);
+			setIsSubmittingAudio(true);
+			setErrorMessage(null);
+			setMaxDurationReached(false);
+
+			const userMessageId = createMessageId();
+
+			try {
+				appendMessage({
+					id: userMessageId,
+					role: "user",
+					type: "audio",
+					audioUri: uri,
+					durationMillis,
+					durationLabel,
+					currentTimeLabel: "0:00",
+					audioProgress: 0,
+					time: formatClockTime(),
+					status: "sending",
+				});
+
+				const result = await chatService.createCost({
+					audio: {
+						uri,
+						name: `${userMessageId}.m4a`,
+						mimeType: AUDIO_MIME_TYPE,
+						durationMillis,
+					},
+				});
+
+				setMessages((current) =>
+					current.map((message) =>
+						message.id === userMessageId
+							? { ...message, status: "sent", audioUri: uri }
+							: message,
+					),
+				);
+
+				appendCostResponse(appendMessage, result);
+				setPendingAudio(null);
+				void refreshSuggestions();
+			} catch {
+				setMessages((current) =>
+					current.filter((item) => item.id !== userMessageId),
+				);
+				setPendingAudio(null);
+				setMaxDurationReached(false);
+				setErrorMessage(SEND_ERROR_NOTIFICATION_MESSAGE);
+				showNotification(SEND_ERROR_NOTIFICATION_MESSAGE);
+			} finally {
+				setIsSubmitting(false);
+				setIsSubmittingAudio(false);
+			}
+		},
+		[
+			appendMessage,
+			isSubmitting,
+			refreshSuggestions,
+			setMessages,
+			showNotification,
+		],
+	);
 
 	const startRecording = useCallback(async () => {
 		if (
@@ -427,7 +641,10 @@ export function useChat() {
 		}
 
 		stopAfterStartRef.current = false;
+		stopAndSendAfterStartRef.current = false;
 		cancelAfterStartRef.current = false;
+		isStoppingRecordingRef.current = false;
+		setMaxDurationReached(false);
 		setIsRecordingUi(true);
 		setErrorMessage(null);
 		playRecordStartBeep();
@@ -446,10 +663,15 @@ export function useChat() {
 			await recorder.prepareToRecordAsync();
 			recorder.record();
 			isRecordingSessionRef.current = true;
+			startRecordingTimer(() => {
+				void stopRecordingRef.current({ reachedMaxDuration: true });
+			});
 
 			if (cancelAfterStartRef.current) {
 				cancelAfterStartRef.current = false;
 				stopAfterStartRef.current = false;
+				stopAndSendAfterStartRef.current = false;
+				clearRecordingTimer();
 				try {
 					await recorder.stop();
 				} catch {
@@ -458,6 +680,7 @@ export function useChat() {
 					isRecordingSessionRef.current = false;
 					setIsRecordingUi(false);
 					setPendingAudio(null);
+					setMaxDurationReached(false);
 					await setAudioModeAsync({
 						allowsRecording: false,
 						playsInSilentMode: true,
@@ -466,8 +689,41 @@ export function useChat() {
 				return;
 			}
 
+			if (stopAndSendAfterStartRef.current) {
+				stopAndSendAfterStartRef.current = false;
+				stopAfterStartRef.current = false;
+				clearRecordingTimer();
+				let capturedAudio: PendingChatAudio | null = null;
+				try {
+					await recorder.stop();
+					const uri = recorder.uri;
+					if (uri) {
+						capturedAudio = {
+							uri,
+							durationMillis: 0,
+							durationLabel: formatDurationLabel(0),
+						};
+					}
+					playRecordStopBeep();
+				} catch {
+					setErrorMessage("Não foi possível finalizar a gravação.");
+				} finally {
+					isRecordingSessionRef.current = false;
+					setIsRecordingUi(false);
+					await setAudioModeAsync({
+						allowsRecording: false,
+						playsInSilentMode: true,
+					}).catch(() => undefined);
+				}
+				if (capturedAudio) {
+					await submitAudio(capturedAudio);
+				}
+				return;
+			}
+
 			if (stopAfterStartRef.current) {
 				stopAfterStartRef.current = false;
+				clearRecordingTimer();
 				try {
 					await recorder.stop();
 					const uri = recorder.uri;
@@ -478,6 +734,7 @@ export function useChat() {
 							durationLabel: formatDurationLabel(0),
 						});
 					}
+					playRecordStopBeep();
 				} catch {
 					setErrorMessage("Não foi possível finalizar a gravação.");
 				} finally {
@@ -490,34 +747,108 @@ export function useChat() {
 				}
 			}
 		} catch {
+			clearRecordingTimer();
 			isRecordingSessionRef.current = false;
 			setIsRecordingUi(false);
 			setErrorMessage("Não foi possível iniciar a gravação.");
 			Alert.alert("Áudio", "Não foi possível iniciar a gravação.");
 		}
 	}, [
+		clearRecordingTimer,
 		ensureMicrophonePermission,
 		isRecordingUi,
 		isSubmitting,
 		pendingAudio,
 		playRecordStartBeep,
+		playRecordStopBeep,
 		recorder,
+		startRecordingTimer,
+		submitAudio,
 	]);
 
-	const stopRecording = useCallback(async () => {
-		if (isSubmitting) {
+	const stopRecording = useCallback(
+		async (options?: { reachedMaxDuration?: boolean }) => {
+			if (isSubmitting || isStoppingRecordingRef.current) {
+				return;
+			}
+
+			if (!isRecordingSessionRef.current && !recorder.isRecording) {
+				stopAfterStartRef.current = true;
+				clearRecordingTimer();
+				setIsRecordingUi(false);
+				return;
+			}
+
+			isStoppingRecordingRef.current = true;
+			clearRecordingTimer();
+			setErrorMessage(null);
+
+			const rawDuration = recorder.getStatus().durationMillis ?? 0;
+			const durationMillis = options?.reachedMaxDuration
+				? MAX_RECORDING_DURATION_MS
+				: Math.min(MAX_RECORDING_DURATION_MS, rawDuration);
+
+			try {
+				await recorder.stop();
+				isRecordingSessionRef.current = false;
+				const uri = recorder.uri;
+
+				if (!uri) {
+					throw new Error("Arquivo de áudio não encontrado.");
+				}
+
+				await setAudioModeAsync({
+					allowsRecording: false,
+					playsInSilentMode: true,
+				}).catch(() => undefined);
+				playRecordStopBeep();
+
+				setPendingAudio({
+					uri,
+					durationMillis,
+					durationLabel: formatDurationLabel(durationMillis),
+				});
+				setMaxDurationReached(Boolean(options?.reachedMaxDuration));
+			} catch {
+				isRecordingSessionRef.current = false;
+				setMaxDurationReached(false);
+				setErrorMessage("Não foi possível finalizar a gravação.");
+				Alert.alert("Áudio", "Não foi possível finalizar a gravação.");
+			} finally {
+				isStoppingRecordingRef.current = false;
+				setIsRecordingUi(false);
+				await setAudioModeAsync({
+					allowsRecording: false,
+					playsInSilentMode: true,
+				}).catch(() => undefined);
+			}
+		},
+		[clearRecordingTimer, isSubmitting, playRecordStopBeep, recorder],
+	);
+
+	stopRecordingRef.current = stopRecording;
+
+	const stopAndSendRecording = useCallback(async () => {
+		if (isSubmitting || isStoppingRecordingRef.current) {
 			return;
 		}
 
 		if (!isRecordingSessionRef.current && !recorder.isRecording) {
-			stopAfterStartRef.current = true;
+			stopAndSendAfterStartRef.current = true;
+			clearRecordingTimer();
 			setIsRecordingUi(false);
 			return;
 		}
 
+		isStoppingRecordingRef.current = true;
+		clearRecordingTimer();
 		setErrorMessage(null);
 
-		const durationMillis = recorder.getStatus().durationMillis ?? 0;
+		const durationMillis = Math.min(
+			MAX_RECORDING_DURATION_MS,
+			recorder.getStatus().durationMillis ?? 0,
+		);
+		let capturedAudio: PendingChatAudio | null = null;
 
 		try {
 			await recorder.stop();
@@ -528,54 +859,88 @@ export function useChat() {
 				throw new Error("Arquivo de áudio não encontrado.");
 			}
 
-			setPendingAudio({
+			await setAudioModeAsync({
+				allowsRecording: false,
+				playsInSilentMode: true,
+			}).catch(() => undefined);
+			playRecordStopBeep();
+
+			capturedAudio = {
 				uri,
 				durationMillis,
 				durationLabel: formatDurationLabel(durationMillis),
-			});
+			};
 		} catch {
 			isRecordingSessionRef.current = false;
 			setErrorMessage("Não foi possível finalizar a gravação.");
 			Alert.alert("Áudio", "Não foi possível finalizar a gravação.");
 		} finally {
+			isStoppingRecordingRef.current = false;
 			setIsRecordingUi(false);
 			await setAudioModeAsync({
 				allowsRecording: false,
 				playsInSilentMode: true,
 			}).catch(() => undefined);
 		}
-	}, [isSubmitting, recorder]);
+
+		if (capturedAudio) {
+			await submitAudio(capturedAudio);
+		}
+	}, [
+		clearRecordingTimer,
+		isSubmitting,
+		playRecordStopBeep,
+		recorder,
+		submitAudio,
+	]);
 
 	const discardPendingAudio = useCallback(() => {
 		setPendingAudio(null);
+		setMaxDurationReached(false);
 		setErrorMessage(null);
 	}, []);
 
-	const cancelRecording = useCallback(async () => {
-		if (!isRecordingSessionRef.current && !recorder.isRecording) {
-			cancelAfterStartRef.current = true;
-			setIsRecordingUi(false);
-			setPendingAudio(null);
-			return;
-		}
+	const cancelRecording = useCallback(
+		async (options?: { silent?: boolean }) => {
+			clearRecordingTimer();
+			setMaxDurationReached(false);
 
-		try {
-			await recorder.stop();
-		} catch {
-			// descarta mesmo se stop falhar
-		} finally {
-			isRecordingSessionRef.current = false;
-			stopAfterStartRef.current = false;
-			cancelAfterStartRef.current = false;
-			setIsRecordingUi(false);
-			setPendingAudio(null);
-			setErrorMessage(null);
-			await setAudioModeAsync({
-				allowsRecording: false,
-				playsInSilentMode: true,
-			}).catch(() => undefined);
-		}
-	}, [recorder]);
+			const wasRecording =
+				isRecordingSessionRef.current || recorder.isRecording || isRecordingUi;
+
+			if (!isRecordingSessionRef.current && !recorder.isRecording) {
+				if (isRecordingUi) {
+					cancelAfterStartRef.current = true;
+				}
+				setIsRecordingUi(false);
+				setPendingAudio(null);
+				return;
+			}
+
+			try {
+				await recorder.stop();
+			} catch {
+				// descarta mesmo se stop falhar
+			} finally {
+				isRecordingSessionRef.current = false;
+				isStoppingRecordingRef.current = false;
+				stopAfterStartRef.current = false;
+				stopAndSendAfterStartRef.current = false;
+				cancelAfterStartRef.current = false;
+				setIsRecordingUi(false);
+				setPendingAudio(null);
+				setErrorMessage(null);
+				await setAudioModeAsync({
+					allowsRecording: false,
+					playsInSilentMode: true,
+				}).catch(() => undefined);
+				if (wasRecording && !options?.silent) {
+					playRecordStopBeep();
+				}
+			}
+		},
+		[clearRecordingTimer, isRecordingUi, playRecordStopBeep, recorder],
+	);
 
 	const sendPendingAudio = useCallback(async () => {
 		if (
@@ -587,74 +952,8 @@ export function useChat() {
 			return;
 		}
 
-		const { uri, durationMillis, durationLabel } = pendingAudio;
-		setIsSubmitting(true);
-		setErrorMessage(null);
-
-		const userMessageId = createMessageId();
-
-		try {
-			appendMessage({
-				id: userMessageId,
-				role: "user",
-				type: "audio",
-				audioUri: uri,
-				durationMillis,
-				durationLabel,
-				currentTimeLabel: "0:00",
-				audioProgress: 0,
-				time: formatClockTime(),
-				status: "sending",
-			});
-
-			const result = await chatService.createCost({
-				audio: {
-					uri,
-					name: `${userMessageId}.m4a`,
-					mimeType: AUDIO_MIME_TYPE,
-					durationMillis,
-				},
-			});
-
-			setMessages((current) =>
-				current.map((message) =>
-					message.id === userMessageId
-						? { ...message, status: "sent", audioUri: uri }
-						: message,
-				),
-			);
-
-			appendCostResponse(appendMessage, result);
-			setPendingAudio(null);
-			void refreshSuggestions();
-		} catch (error) {
-			const message =
-				error instanceof Error
-					? error.message
-					: "Não foi possível enviar o áudio.";
-			setErrorMessage(message);
-			setMessages((current) =>
-				current.map((item) =>
-					item.id === userMessageId ? { ...item, status: "error" } : item,
-				),
-			);
-			appendMessage({
-				id: createMessageId(),
-				role: "assistant",
-				type: "text",
-				text: message,
-			});
-		} finally {
-			setIsSubmitting(false);
-		}
-	}, [
-		appendMessage,
-		isSubmitting,
-		pendingAudio,
-		recorder,
-		refreshSuggestions,
-		setMessages,
-	]);
+		await submitAudio(pendingAudio);
+	}, [isSubmitting, pendingAudio, recorder, submitAudio]);
 
 	const toggleRecording = useCallback(async () => {
 		if (isRecordingSessionRef.current || recorder.isRecording) {
@@ -672,18 +971,25 @@ export function useChat() {
 		messages,
 		pendingAudio,
 		isSubmitting,
+		isSubmittingAudio,
 		isLoadingHistory,
 		isRefreshingHistory,
 		hasMoreHistory,
 		isRecording: isRecordingUi,
+		recordingDurationMs,
+		maxDurationReached,
 		errorMessage,
+		notification,
+		dismissNotification,
 		sendTextMessage,
 		startRecording,
 		stopRecording,
+		stopAndSendRecording,
 		cancelRecording,
 		toggleRecording,
 		discardPendingAudio,
 		sendPendingAudio,
+		reloadHistory,
 		refreshHistory,
 		refreshSuggestions,
 	};

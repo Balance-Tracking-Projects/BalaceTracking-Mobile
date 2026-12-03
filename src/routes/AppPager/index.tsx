@@ -47,6 +47,7 @@ export function AppPager() {
 	const { width: windowWidth } = useWindowDimensions();
 	const pagerRef = useRef<ScrollView>(null);
 	const activePage = tabPageStore((state) => state.activePage);
+	const pendingPage = tabPageStore((state) => state.pendingPage);
 	const requestId = tabPageStore((state) => state.requestId);
 	const [mountedPages, setMountedPages] = useState<Set<TabPageId>>(
 		() => new Set([tabPageStore.getState().activePage]),
@@ -57,6 +58,16 @@ export function AppPager() {
 	const tabBarTranslateY = useSharedValue(
 		activePage === "chat" ? TAB_BAR_HIDDEN_TRANSLATE_Y : 0,
 	);
+
+	useEffect(() => {
+		if (!pendingPage) {
+			return;
+		}
+		const target = tabPageStore.getState().consumePendingPage();
+		if (target) {
+			tabPageStore.getState().requestPage(target);
+		}
+	}, [pendingPage]);
 
 	useEffect(() => {
 		setMountedPages((current) => {

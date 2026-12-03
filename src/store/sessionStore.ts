@@ -4,6 +4,7 @@ import { setAccessToken } from "@services/api";
 import { chatMessagesStore } from "@store/chatMessagesStore";
 import { tagStore } from "@store/tagStore";
 import { userStore } from "@store/userStore";
+import { cancelAllContasDueNotifications } from "@utils/contasDueOsNotification";
 
 export type AppInitialRoute =
 	| "appTabNavigator"
@@ -30,6 +31,7 @@ export const sessionStore = create<TSessionStore>((set) => ({
 		userStore.getState().clearUser();
 		tagStore.getState().clearTags();
 		chatMessagesStore.getState().reset();
+		void cancelAllContasDueNotifications();
 		set(() => ({
 			isAuthenticated: false,
 			initialAppRoute: "appTabNavigator",

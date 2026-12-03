@@ -9,6 +9,7 @@ import type {
 import { chatService } from "@services/chat.service";
 import { recurringService } from "@services/recurring.service";
 import { userService } from "@services/user.service";
+import { syncContasDueNotifications } from "@utils/contasDueOsNotification";
 import { formatBrlCurrency } from "@utils/formatters";
 import { toYearMonth } from "@utils/parseApiDateTime";
 import {
@@ -92,6 +93,7 @@ export function useContas() {
 			);
 
 			setItems(mapContas(recurring, paidIds, now));
+			void syncContasDueNotifications(recurring, paidIds);
 			if (nextSummary) {
 				setSummary(nextSummary);
 			}

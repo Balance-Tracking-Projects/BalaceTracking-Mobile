@@ -19,6 +19,8 @@ import {
 	useReanimatedKeyboardAnimation,
 } from "react-native-keyboard-controller";
 import Animated, {
+	FadeInUp,
+	FadeOutUp,
 	interpolate,
 	runOnJS,
 	useAnimatedStyle,
@@ -33,9 +35,14 @@ import {
 } from "@components/Box";
 import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
-import { useChat } from "@hooks/useChat";
+import { MAX_RECORDING_DURATION_MS, useChat } from "@hooks/useChat";
 import { tabPageStore } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
+import {
+	type DetectedPix,
+	markPixClipboardHandled,
+	readNewPixFromClipboard,
+} from "@utils/pixClipboardParser";
 
 import { ChatAudioPlaybackProvider } from "./components/ChatAudioPlaybackContext";
 import { ChatComposer } from "./components/ChatComposer";
@@ -67,6 +74,9 @@ export function Chat() {
 	const scrollOffsetRef = useRef(0);
 	const pendingPrependAdjustRef = useRef<PendingPrependAdjust | null>(null);
 	const [isListPinned, setIsListPinned] = useState(false);
+	const [detectedPix, setDetectedPix] = useState<DetectedPix | null>(null);
+	const [composerFocusTrigger, setComposerFocusTrigger] = useState(0);
+	const isScreenMountedRef = useRef(true);
 	const { progress } = useReanimatedKeyboardAnimation();
 
 	const {
@@ -75,35 +85,67 @@ export function Chat() {
 		suggestions,
 		messages,
 		isSubmitting,
+		isSubmittingAudio,
 		isLoadingHistory,
 		isRefreshingHistory,
 		hasMoreHistory,
 		pendingAudio,
 		isRecording,
+		recordingDurationMs,
+		maxDurationReached,
+		notification,
+		dismissNotification,
 		sendTextMessage,
 		startRecording,
 		stopRecording,
+		stopAndSendRecording,
 		cancelRecording,
 		discardPendingAudio,
 		sendPendingAudio,
+		reloadHistory,
 		refreshHistory,
 		refreshSuggestions,
 	} = useChat();
 
 	const cancelRecordingRef = useRef(cancelRecording);
 	cancelRecordingRef.current = cancelRecording;
+	const reloadHistoryRef = useRef(reloadHistory);
+	reloadHistoryRef.current = reloadHistory;
 	const refreshSuggestionsRef = useRef(refreshSuggestions);
 	refreshSuggestionsRef.current = refreshSuggestions;
 	const appStateRef = useRef(AppState.currentState);
 
+	const checkClipboardForPix = useCallback(async () => {
+		const found = await readNewPixFromClipboard();
+		if (
+			found &&
+			isScreenMountedRef.current &&
+			tabPageStore.getState().activePage === "chat"
+		) {
+			setDetectedPix(found);
+		}
+	}, []);
+
+	const checkClipboardForPixRef = useRef(checkClipboardForPix);
+	checkClipboardForPixRef.current = checkClipboardForPix;
+
+	useEffect(() => {
+		isScreenMountedRef.current = true;
+		return () => {
+			isScreenMountedRef.current = false;
+		};
+	}, []);
+
 	useFocusEffect(
 		useCallback(() => {
 			if (tabPageStore.getState().activePage === "chat") {
+				void reloadHistoryRef.current();
 				void refreshSuggestionsRef.current();
+				void checkClipboardForPixRef.current();
 			}
 			return () => {
 				Keyboard.dismiss();
-				void cancelRecordingRef.current();
+				void cancelRecordingRef.current({ silent: true });
 			};
 		}, []),
 	);
@@ -111,10 +153,14 @@ export function Chat() {
 	useEffect(() => {
 		const unsubscribe = tabPageStore.subscribe((state, previous) => {
 			if (state.activePage === "chat" && previous.activePage !== "chat") {
+				stickToBottomRef.current = true;
+				pendingPrependAdjustRef.current = null;
+				void reloadHistoryRef.current();
 				void refreshSuggestionsRef.current();
+				void checkClipboardForPixRef.current();
 			} else if (previous.activePage === "chat" && state.activePage !== "chat") {
 				Keyboard.dismiss();
-				void cancelRecordingRef.current();
+				void cancelRecordingRef.current({ silent: true });
 			}
 		});
 		return unsubscribe;
@@ -129,7 +175,9 @@ export function Chat() {
 				nextState === "active" &&
 				tabPageStore.getState().activePage === "chat"
 			) {
+				void reloadHistoryRef.current();
 				void refreshSuggestionsRef.current();
+				void checkClipboardForPixRef.current();
 			}
 		});
 		return () => {
@@ -342,6 +390,42 @@ export function Chat() {
 		void stopRecording();
 	}, [stopRecording]);
 
+	const handleStopAndSendRecording = useCallback(() => {
+		stickToBottomRef.current = true;
+		void stopAndSendRecording();
+	}, [stopAndSendRecording]);
+
+	const handleCancelRecording = useCallback(() => {
+		void cancelRecording();
+	}, [cancelRecording]);
+
+	const handleApplyDetectedPix = useCallback(() => {
+		if (!detectedPix || isRecording || isSubmitting) {
+			return;
+		}
+		if (pendingAudio) {
+			discardPendingAudio();
+		}
+		setDraft(detectedPix.draftMessage);
+		setComposerFocusTrigger((count) => count + 1);
+		void markPixClipboardHandled(detectedPix.raw);
+		setDetectedPix(null);
+	}, [
+		detectedPix,
+		discardPendingAudio,
+		isRecording,
+		isSubmitting,
+		pendingAudio,
+		setDraft,
+	]);
+
+	const handleDismissDetectedPix = useCallback(() => {
+		if (detectedPix) {
+			void markPixClipboardHandled(detectedPix.raw);
+		}
+		setDetectedPix(null);
+	}, [detectedPix]);
+
 	const showInitialLoader = isLoadingHistory;
 	const showMessages = !isLoadingHistory;
 	const messagesVisible = isListPinned || isRefreshingHistory;
@@ -401,6 +485,91 @@ export function Chat() {
 						</Box>
 						<Box width={theme.spacing.s40} />
 					</Box>
+
+					{detectedPix ? (
+						<Animated.View
+							entering={FadeInUp.duration(180)}
+							exiting={FadeOutUp.duration(160)}
+						>
+							<Box paddingBottom="s8" paddingHorizontal="s16">
+								<Box
+									alignItems="center"
+									backgroundColor="navy"
+									borderRadius="s16"
+									flexDirection="row"
+									gap="s10"
+									paddingLeft="s12"
+									paddingRight="s8"
+									paddingVertical="s10"
+									style={{
+										borderColor: "rgba(255, 255, 255, 0.16)",
+										borderWidth: 1,
+									}}
+								>
+									<TouchableOpacityBox
+										accessibilityLabel={`${detectedPix.title} ${detectedPix.subtitle}`}
+										accessibilityRole="button"
+										activeOpacity={0.85}
+										alignItems="center"
+										flex={1}
+										flexDirection="row"
+										gap="s10"
+										onPress={handleApplyDetectedPix}
+										style={{ minWidth: 0 }}
+									>
+										<Box
+											alignItems="center"
+											backgroundColor="primary"
+											borderRadius="s50"
+											height={36}
+											justifyContent="center"
+											width={36}
+										>
+											<Icon
+												color="white"
+												icon="CircleDollarSign"
+												size={18}
+												strokeWidth={ICON_STROKE_WIDTH}
+											/>
+										</Box>
+										<Box flex={1} style={{ minWidth: 0 }}>
+											<Text
+												color="white"
+												fontWeight="semibold"
+												preset="body_14/20"
+											>
+												{detectedPix.title}
+											</Text>
+											<Text
+												color="whiteMuted"
+												fontWeight="regular"
+												numberOfLines={2}
+												preset="body_12/14"
+											>
+												{detectedPix.subtitle}
+											</Text>
+										</Box>
+									</TouchableOpacityBox>
+									<TouchableOpacityBox
+										accessibilityLabel="Dispensar sugestão de Pix"
+										accessibilityRole="button"
+										alignItems="center"
+										height={theme.spacing.s32}
+										justifyContent="center"
+										onPress={handleDismissDetectedPix}
+										width={theme.spacing.s32}
+									>
+										<Icon
+											color="whiteMuted"
+											icon="X"
+											size={16}
+											strokeWidth={ICON_STROKE_WIDTH}
+										/>
+									</TouchableOpacityBox>
+								</Box>
+							</Box>
+						</Animated.View>
+					) : null}
 
 					<KeyboardAvoidingBox behavior="padding" flex={1}>
 						{showInitialLoader ? (
@@ -496,22 +665,73 @@ export function Chat() {
 
 						<Animated.View style={composerPaddingStyle}>
 							<ChatComposer
+								focusTrigger={composerFocusTrigger}
 								isRecording={isRecording}
 								isSubmitting={isSubmitting}
+								isSubmittingAudio={isSubmittingAudio}
+								maxDurationReached={maxDurationReached}
+								maxRecordingDurationMs={MAX_RECORDING_DURATION_MS}
+								onCancelRecording={handleCancelRecording}
 								onChangeText={setDraft}
 								onDiscardPendingAudio={discardPendingAudio}
 								onSelectSuggestion={setDraft}
 								onSend={handleSend}
 								onSendPendingAudio={handleSendPendingAudio}
 								onStartRecording={handleStartRecording}
+								onStopAndSendRecording={handleStopAndSendRecording}
 								onStopRecording={handleStopRecording}
 								pendingAudio={pendingAudio}
+								recordingDurationMs={recordingDurationMs}
 								suggestions={suggestions}
 								value={draft}
 							/>
 						</Animated.View>
 					</KeyboardAvoidingBox>
 				</Box>
+
+				{notification ? (
+					<Animated.View
+						entering={FadeInUp.duration(180)}
+						exiting={FadeOutUp.duration(160)}
+						key={notification.id}
+						style={{
+							left: theme.spacing.s16,
+							position: "absolute",
+							right: theme.spacing.s16,
+							top: insets.top + theme.spacing.s56,
+							zIndex: theme.zIndices.overlay,
+						}}
+					>
+						<TouchableOpacityBox
+							accessibilityLabel={notification.message}
+							accessibilityRole="alert"
+							activeOpacity={0.9}
+							alignItems="center"
+							backgroundColor="error"
+							borderRadius="s16"
+							flexDirection="row"
+							gap="s10"
+							onPress={dismissNotification}
+							paddingHorizontal="s14"
+							paddingVertical="s12"
+						>
+							<Icon
+								color="white"
+								icon="CircleAlert"
+								size={18}
+								strokeWidth={ICON_STROKE_WIDTH}
+							/>
+							<Text
+								color="white"
+								flex={1}
+								fontWeight="medium"
+								preset="body_14/20"
+							>
+								{notification.message}
+							</Text>
+						</TouchableOpacityBox>
+					</Animated.View>
+				) : null}
 			</Box>
 		</ChatAudioPlaybackProvider>
 	);

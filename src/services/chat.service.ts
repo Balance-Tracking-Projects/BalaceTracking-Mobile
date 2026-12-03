@@ -30,6 +30,7 @@ const TRANSACTIONS_ANNUAL_PATH = "/transactions/annual";
 const TRANSACTIONS_SUGGESTIONS_PATH = "/transactions/suggestions";
 const TRANSACTIONS_RANK_PATH = "/transactions/monthly/rank";
 const COST_TIMEOUT_MS = 60_000;
+const CREATE_COST_TIMEOUT_MS = 5_000;
 
 function formatMessageDate(date = new Date()): string {
 	return toApiLocalDateTime(date);
@@ -270,6 +271,11 @@ export async function createCost(
 		throw new ApiError(400, "Informe uma mensagem ou um áudio.");
 	}
 
+	const controller = new AbortController();
+	const timeoutId = setTimeout(() => {
+		controller.abort();
+	}, CREATE_COST_TIMEOUT_MS);
+
 	try {
 		const formData = new FormData();
 
@@ -293,13 +299,16 @@ export async function createCost(
 				Accept: "application/json",
 				"Content-Type": "multipart/form-data",
 			},
-			timeout: COST_TIMEOUT_MS,
+			timeout: CREATE_COST_TIMEOUT_MS,
+			signal: controller.signal,
 		});
 
 		return parseCreateCostResult(response.data);
 	} catch (error) {
 		recordServiceError("createCost", error);
 		throw toServiceError(error);
+	} finally {
+		clearTimeout(timeoutId);
 	}
 }
 

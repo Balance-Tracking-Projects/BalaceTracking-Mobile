@@ -24,6 +24,7 @@ import {
 	isFirstDayOfMonth,
 	isMonthClosingAcknowledged,
 } from "@utils/monthClosingNotification";
+import { cancelCurrentMonthStartNotification } from "@utils/monthStartOsNotification";
 
 function formatCurrency(value?: number): string {
 	if (value === undefined) {
@@ -309,10 +310,12 @@ export function useFinances() {
 
 		try {
 			await userService.updateFinancial({ balance: nextValue });
+			const currentMonth = getCurrentYearMonth();
 			await acknowledgeMonthClosing(
-				getCurrentYearMonth(),
+				currentMonth,
 				userStore.getState().id,
 			);
+			void cancelCurrentMonthStartNotification(currentMonth);
 			setShowMonthClosingNotification(false);
 			setIsMonthClosingModalOpen(false);
 			setMonthClosingData(null);

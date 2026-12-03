@@ -1,6 +1,8 @@
 import { ThemeProvider } from "@shopify/restyle";
+import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import { useCallback, useEffect, useState } from "react";
+import { AppState } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 // TEMP: push/OneSignal desabilitado — Personal Team não suporta Push Notifications.
@@ -16,9 +18,17 @@ import {
 	initializeFirebase,
 	initializePerformance,
 } from "@sdks/sdkHub";
+import { sessionStore } from "@store/sessionStore";
+import { userStore } from "@store/userStore";
 import { applyStoredApiBaseUrl } from "@utils/apiBaseUrl";
+import { syncContasDueNotificationsFromApi } from "@utils/contasDueOsNotification";
 import { getDeviceId } from "@utils/deviceId";
 import { ensureFreshInstallAuthCleanup } from "@utils/freshInstallAuthCleanup";
+import {
+	configureNotificationHandler,
+	handleOsNotificationResponse,
+	syncMonthStartNotifications,
+} from "@utils/monthStartOsNotification";
 import { theme } from "@theme/theme";
 
 if (__DEV__) {
@@ -26,9 +36,11 @@ if (__DEV__) {
 }
 
 SplashScreen.preventAutoHideAsync();
+configureNotificationHandler();
 
 export default function App() {
 	const [appIsReady, setAppIsReady] = useState(false);
+	const isAuthenticated = sessionStore((state) => state.isAuthenticated);
 
 	useEffect(() => {
 		const bootstrap = async () => {
@@ -54,6 +66,53 @@ export default function App() {
 
 		bootstrap();
 	}, []);
+
+	useEffect(() => {
+		if (!appIsReady) {
+			return;
+		}
+
+		const subscription = Notifications.addNotificationResponseReceivedListener(
+			(response) => {
+				void handleOsNotificationResponse(response);
+			},
+		);
+
+		void Notifications.getLastNotificationResponseAsync()
+			.then((response) => {
+				if (response) {
+					void handleOsNotificationResponse(response);
+				}
+			})
+			.catch(() => undefined);
+
+		return () => {
+			subscription.remove();
+		};
+	}, [appIsReady]);
+
+	useEffect(() => {
+		if (!appIsReady || !isAuthenticated) {
+			return;
+		}
+
+		void syncMonthStartNotifications(userStore.getState().id);
+		void syncContasDueNotificationsFromApi();
+
+		const appStateSubscription = AppState.addEventListener(
+			"change",
+			(nextState) => {
+				if (nextState === "active") {
+					void syncMonthStartNotifications(userStore.getState().id);
+					void syncContasDueNotificationsFromApi();
+				}
+			},
+		);
+
+		return () => {
+			appStateSubscription.remove();
+		};
+	}, [appIsReady, isAuthenticated]);
 
 	const onLayoutRootView = useCallback(() => {
 		if (appIsReady) {
