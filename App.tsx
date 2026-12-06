@@ -21,6 +21,7 @@ import {
 import { sessionStore } from "@store/sessionStore";
 import { userStore } from "@store/userStore";
 import { applyStoredApiBaseUrl } from "@utils/apiBaseUrl";
+import { flushFailedChatOutbox } from "@utils/chatOutbox";
 import { syncContasDueNotificationsFromApi } from "@utils/contasDueOsNotification";
 import { getDeviceId } from "@utils/deviceId";
 import { ensureFreshInstallAuthCleanup } from "@utils/freshInstallAuthCleanup";
@@ -98,6 +99,7 @@ export default function App() {
 
 		void syncMonthStartNotifications(userStore.getState().id);
 		void syncContasDueNotificationsFromApi();
+		void flushFailedChatOutbox(userStore.getState().id);
 
 		const appStateSubscription = AppState.addEventListener(
 			"change",
@@ -105,6 +107,9 @@ export default function App() {
 				if (nextState === "active") {
 					void syncMonthStartNotifications(userStore.getState().id);
 					void syncContasDueNotificationsFromApi();
+					void flushFailedChatOutbox(userStore.getState().id);
+				} else if (nextState === "background") {
+					void flushFailedChatOutbox(userStore.getState().id);
 				}
 			},
 		);

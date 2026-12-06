@@ -31,6 +31,13 @@ const TRANSACTIONS_SUGGESTIONS_PATH = "/transactions/suggestions";
 const TRANSACTIONS_RANK_PATH = "/transactions/monthly/rank";
 const COST_TIMEOUT_MS = 60_000;
 const CREATE_COST_TIMEOUT_MS = 5_000;
+const CREATE_COST_MAX_RETRIES = 3;
+const CREATE_COST_RETRY_DELAY_MS = 300;
+
+let inFlightCreateCost: {
+	key: string;
+	promise: Promise<CreateCostResult>;
+} | null = null;
 
 function formatMessageDate(date = new Date()): string {
 	return toApiLocalDateTime(date);
@@ -256,6 +263,57 @@ function toServiceError(error: unknown): ApiError {
 	);
 }
 
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
+}
+
+function buildCreateCostKey(
+	input: CreateCostInput,
+	trimmedMessage?: string,
+): string {
+	const explicitKey = input.idempotencyKey?.trim();
+	if (explicitKey) {
+		return explicitKey;
+	}
+
+	const messagePart = trimmedMessage ?? "";
+	const audioPart = input.audio?.uri ?? "";
+	const datePart = input.messageDate ?? "";
+	return `${datePart}|${messagePart}|${audioPart}`;
+}
+
+function isNonRetryableCreateCostError(error: unknown): boolean {
+	if (error instanceof ApiError) {
+		return error.status === 401 || error.status === 403;
+	}
+
+	const status = toApiError(error).response?.status;
+	return status === 401 || status === 403;
+}
+
+function buildCreateCostFormData(
+	trimmedMessage: string | undefined,
+	audio: CreateCostInput["audio"],
+): FormData {
+	const formData = new FormData();
+
+	if (trimmedMessage) {
+		formData.append("message", trimmedMessage);
+	}
+
+	if (audio?.uri) {
+		formData.append("audio", {
+			uri: audio.uri,
+			name: audio.name,
+			type: audio.mimeType,
+		} as unknown as Blob);
+	}
+
+	return formData;
+}
+
 /**
  * POST /transactions?messageDate=…
  * multipart: `message` (texto) e/ou `audio` (arquivo).
@@ -271,44 +329,73 @@ export async function createCost(
 		throw new ApiError(400, "Informe uma mensagem ou um áudio.");
 	}
 
-	const controller = new AbortController();
-	const timeoutId = setTimeout(() => {
-		controller.abort();
-	}, CREATE_COST_TIMEOUT_MS);
+	const requestKey = buildCreateCostKey(
+		input,
+		hasMessage ? trimmedMessage : undefined,
+	);
+
+	if (inFlightCreateCost && inFlightCreateCost.key === requestKey) {
+		return inFlightCreateCost.promise;
+	}
+
+	const messageDate = input.messageDate ?? formatMessageDate();
+	const path = `${TRANSACTIONS_PATH}?messageDate=${encodeURIComponent(messageDate)}`;
+
+	const execution = (async () => {
+		let lastError: unknown;
+
+		for (let attempt = 0; attempt <= CREATE_COST_MAX_RETRIES; attempt += 1) {
+			const controller = new AbortController();
+			const timeoutId = setTimeout(() => {
+				controller.abort();
+			}, CREATE_COST_TIMEOUT_MS);
+
+			try {
+				const formData = buildCreateCostFormData(
+					hasMessage ? trimmedMessage : undefined,
+					input.audio,
+				);
+
+				const response = await apiConfig.post<unknown>(path, formData, {
+					headers: {
+						Accept: "application/json",
+						"Content-Type": "multipart/form-data",
+						"Idempotency-Key": requestKey,
+					},
+					timeout: CREATE_COST_TIMEOUT_MS,
+					signal: controller.signal,
+				});
+
+				return parseCreateCostResult(response.data);
+			} catch (error) {
+				lastError = error;
+				if (!controller.signal.aborted) {
+					controller.abort();
+				}
+				if (
+					isNonRetryableCreateCostError(error) ||
+					attempt >= CREATE_COST_MAX_RETRIES
+				) {
+					break;
+				}
+				await delay(CREATE_COST_RETRY_DELAY_MS);
+			} finally {
+				clearTimeout(timeoutId);
+			}
+		}
+
+		recordServiceError("createCost", lastError);
+		throw toServiceError(lastError);
+	})();
+
+	inFlightCreateCost = { key: requestKey, promise: execution };
 
 	try {
-		const formData = new FormData();
-
-		if (hasMessage && trimmedMessage) {
-			formData.append("message", trimmedMessage);
-		}
-
-		if (input.audio?.uri) {
-			formData.append("audio", {
-				uri: input.audio.uri,
-				name: input.audio.name,
-				type: input.audio.mimeType,
-			} as unknown as Blob);
-		}
-
-		const messageDate = input.messageDate ?? formatMessageDate();
-		const path = `${TRANSACTIONS_PATH}?messageDate=${encodeURIComponent(messageDate)}`;
-
-		const response = await apiConfig.post<unknown>(path, formData, {
-			headers: {
-				Accept: "application/json",
-				"Content-Type": "multipart/form-data",
-			},
-			timeout: CREATE_COST_TIMEOUT_MS,
-			signal: controller.signal,
-		});
-
-		return parseCreateCostResult(response.data);
-	} catch (error) {
-		recordServiceError("createCost", error);
-		throw toServiceError(error);
+		return await execution;
 	} finally {
-		clearTimeout(timeoutId);
+		if (inFlightCreateCost?.promise === execution) {
+			inFlightCreateCost = null;
+		}
 	}
 }
 

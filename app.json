@@ -2,7 +2,7 @@
   "expo": {
     "name": "Balancio",
     "slug": "balance-tracking",
-    "version": "1.2.8",
+    "version": "1.2.11",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -24,7 +24,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "package": "com.balance.tracking.app",
-      "versionCode": 23,
+      "versionCode": 26,
       "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false
     },

@@ -16,9 +16,22 @@ import type {
 } from "@domain/chat";
 import { chatService } from "@services/chat.service";
 import { chatMessagesStore } from "@store/chatMessagesStore";
+import { userStore } from "@store/userStore";
+import {
+	appendCreateCostResult,
+	isOutboxMessageInFlight,
+	isRedundantCostSuccessMessage,
+	isValidAudioDuration,
+	loadFailedOutboxMessages,
+	markOutboxMessageInFlight,
+	removeFailedOutboxMessage,
+	toUiMessageFromOutbox,
+	upsertFailedOutboxMessage,
+} from "@utils/chatOutbox";
 import {
 	formatApiClockTime,
 	parseApiDateTime,
+	toApiLocalDateTime,
 } from "@utils/parseApiDateTime";
 
 const AUDIO_MIME_TYPE = "audio/mp4";
@@ -69,15 +82,6 @@ function historyItemSortTime(item: CostHistoryItem): number {
 	return date?.getTime() ?? 0;
 }
 
-function isRedundantSuccessMessage(message?: string): boolean {
-	const normalized = message?.trim().toLowerCase() ?? "";
-	if (!normalized) {
-		return true;
-	}
-
-	return normalized.includes("processad") && normalized.includes("sucesso");
-}
-
 /** Converte itens do histórico em bolhas (usuário + card de gasto), ordem cronológica. */
 function mapHistoryItemsToMessages(items: CostHistoryItem[]): ChatUiMessage[] {
 	const sorted = [...items].sort(
@@ -91,7 +95,7 @@ function mapHistoryItemsToMessages(items: CostHistoryItem[]): ChatUiMessage[] {
 		const time = formatClockTimeFromIso(item.date);
 		const userText = item.message?.trim();
 
-		if (userText && !isRedundantSuccessMessage(userText)) {
+		if (userText && !isRedundantCostSuccessMessage(userText)) {
 			messages.push({
 				id: `history-user-${baseId}`,
 				role: "user",
@@ -118,34 +122,6 @@ function mapHistoryItemsToMessages(items: CostHistoryItem[]): ChatUiMessage[] {
 	}
 
 	return messages;
-}
-
-function appendCostResponse(
-	appendMessage: (message: ChatUiMessage) => void,
-	result: Awaited<ReturnType<typeof chatService.createCost>>,
-) {
-	if (result.cost) {
-		appendMessage({
-			id: createMessageId(),
-			role: "assistant",
-			type: "cost",
-			cost: result.cost,
-			animateEntrance: true,
-		});
-		return;
-	}
-
-	if (isRedundantSuccessMessage(result.message)) {
-		return;
-	}
-
-	appendMessage({
-		id: createMessageId(),
-		role: "assistant",
-		type: "text",
-		text: result.message,
-		animateEntrance: true,
-	});
 }
 
 export function useChat() {
@@ -180,6 +156,7 @@ export function useChat() {
 	const loadedPageRef = useRef(-1);
 	const hasMoreRef = useRef(true);
 	const isRefreshingRef = useRef(false);
+	const isSubmittingRef = useRef(false);
 	const micPermissionGrantedRef = useRef(false);
 	const isMountedRef = useRef(true);
 	const suggestionsRequestIdRef = useRef(0);
@@ -255,7 +232,10 @@ export function useChat() {
 
 		const run = (async () => {
 			try {
-				const result = await chatService.getCostHistory(INITIAL_HISTORY_PAGE);
+				const [result, outboxItems] = await Promise.all([
+					chatService.getCostHistory(INITIAL_HISTORY_PAGE),
+					loadFailedOutboxMessages(userStore.getState().id),
+				]);
 				const mapped = mapHistoryItemsToMessages(result.items);
 
 				if (
@@ -270,8 +250,20 @@ export function useChat() {
 				setHasMoreHistory(hasMoreRef.current);
 				setHistoryLoaded(true);
 				setMessages((current) => {
-					const sending = current.filter((item) => item.status === "sending");
-					return sending.length > 0 ? [...mapped, ...sending] : mapped;
+					const unresolvedInMemory = current.filter(
+						(item) =>
+							(item.status === "sending" || item.status === "error") &&
+							!(item.type === "audio" && !isValidAudioDuration(item.durationMillis)),
+					);
+					const existingIds = new Set([
+						...mapped.map((item) => item.id),
+						...unresolvedInMemory.map((item) => item.id),
+					]);
+					const hydratedOutbox = outboxItems
+						.filter((item) => !existingIds.has(item.id))
+						.map(toUiMessageFromOutbox);
+
+					return [...mapped, ...unresolvedInMemory, ...hydratedOutbox];
 				});
 			} catch (error) {
 				if (
@@ -426,6 +418,26 @@ export function useChat() {
 		}
 	}, []);
 
+	const getRecordedDurationMillis = useCallback(
+		(reachedMaxDuration?: boolean): number => {
+			if (reachedMaxDuration) {
+				return MAX_RECORDING_DURATION_MS;
+			}
+
+			const recorderDuration = recorder.getStatus().durationMillis ?? 0;
+			const wallDuration =
+				recordingStartedAtRef.current > 0
+					? Date.now() - recordingStartedAtRef.current
+					: 0;
+
+			return Math.min(
+				MAX_RECORDING_DURATION_MS,
+				Math.max(recorderDuration, wallDuration),
+			);
+		},
+		[recorder],
+	);
+
 	const clearRecordingTimer = useCallback(() => {
 		if (recordingTimerRef.current) {
 			clearInterval(recordingTimerRef.current);
@@ -496,6 +508,7 @@ export function useChat() {
 		if (
 			!text ||
 			isSubmitting ||
+			isSubmittingRef.current ||
 			isRecordingSessionRef.current ||
 			recorder.isRecording ||
 			pendingAudio
@@ -503,22 +516,34 @@ export function useChat() {
 			return;
 		}
 
+		isSubmittingRef.current = true;
 		const userMessageId = createMessageId();
+		const now = new Date();
+		const time = formatClockTime(now);
+		const messageDate = toApiLocalDateTime(now);
+		const userId = userStore.getState().id;
+
 		setDraft("");
 		setErrorMessage(null);
 		setIsSubmitting(true);
+		markOutboxMessageInFlight(userMessageId, true);
 
 		appendMessage({
 			id: userMessageId,
 			role: "user",
 			type: "text",
 			text,
-			time: formatClockTime(),
+			time,
+			messageDate,
 			status: "sending",
 		});
 
 		try {
-			const result = await chatService.createCost({ message: text });
+			const result = await chatService.createCost({
+				message: text,
+				messageDate,
+				idempotencyKey: userMessageId,
+			});
 
 			setMessages((current) =>
 				current.map((message) =>
@@ -528,17 +553,32 @@ export function useChat() {
 				),
 			);
 
-			appendCostResponse(appendMessage, result);
+			appendCreateCostResult(appendMessage, result);
 			void refreshSuggestions();
 		} catch {
 			setMessages((current) =>
-				current.filter((item) => item.id !== userMessageId),
+				current.map((item) =>
+					item.id === userMessageId ? { ...item, status: "error" } : item,
+				),
+			);
+			void upsertFailedOutboxMessage(
+				{
+					id: userMessageId,
+					type: "text",
+					text,
+					time,
+					messageDate,
+					createdAt: now.getTime(),
+				},
+				userId,
 			);
 			setPendingAudio(null);
 			setMaxDurationReached(false);
 			setErrorMessage(SEND_ERROR_NOTIFICATION_MESSAGE);
 			showNotification(SEND_ERROR_NOTIFICATION_MESSAGE);
 		} finally {
+			markOutboxMessageInFlight(userMessageId, false);
+			isSubmittingRef.current = false;
 			setIsSubmitting(false);
 		}
 	}, [
@@ -561,10 +601,17 @@ export function useChat() {
 
 	const submitAudio = useCallback(
 		async (audio: PendingChatAudio) => {
-			if (isSubmitting) {
+			if (isSubmitting || isSubmittingRef.current) {
 				return;
 			}
 
+			if (!audio.uri || !isValidAudioDuration(audio.durationMillis)) {
+				setPendingAudio(null);
+				setMaxDurationReached(false);
+				return;
+			}
+
+			isSubmittingRef.current = true;
 			const { uri, durationMillis, durationLabel } = audio;
 			setIsSubmitting(true);
 			setIsSubmittingAudio(true);
@@ -572,6 +619,12 @@ export function useChat() {
 			setMaxDurationReached(false);
 
 			const userMessageId = createMessageId();
+			const now = new Date();
+			const time = formatClockTime(now);
+			const messageDate = toApiLocalDateTime(now);
+			const userId = userStore.getState().id;
+
+			markOutboxMessageInFlight(userMessageId, true);
 
 			try {
 				appendMessage({
@@ -583,7 +636,8 @@ export function useChat() {
 					durationLabel,
 					currentTimeLabel: "0:00",
 					audioProgress: 0,
-					time: formatClockTime(),
+					time,
+					messageDate,
 					status: "sending",
 				});
 
@@ -594,6 +648,8 @@ export function useChat() {
 						mimeType: AUDIO_MIME_TYPE,
 						durationMillis,
 					},
+					messageDate,
+					idempotencyKey: userMessageId,
 				});
 
 				setMessages((current) =>
@@ -604,18 +660,35 @@ export function useChat() {
 					),
 				);
 
-				appendCostResponse(appendMessage, result);
+				appendCreateCostResult(appendMessage, result);
 				setPendingAudio(null);
 				void refreshSuggestions();
 			} catch {
 				setMessages((current) =>
-					current.filter((item) => item.id !== userMessageId),
+					current.map((item) =>
+						item.id === userMessageId ? { ...item, status: "error" } : item,
+					),
+				);
+				void upsertFailedOutboxMessage(
+					{
+						id: userMessageId,
+						type: "audio",
+						audioUri: uri,
+						durationMillis,
+						durationLabel,
+						time,
+						messageDate,
+						createdAt: now.getTime(),
+					},
+					userId,
 				);
 				setPendingAudio(null);
 				setMaxDurationReached(false);
 				setErrorMessage(SEND_ERROR_NOTIFICATION_MESSAGE);
 				showNotification(SEND_ERROR_NOTIFICATION_MESSAGE);
 			} finally {
+				markOutboxMessageInFlight(userMessageId, false);
+				isSubmittingRef.current = false;
 				setIsSubmitting(false);
 				setIsSubmittingAudio(false);
 			}
@@ -693,30 +766,20 @@ export function useChat() {
 				stopAndSendAfterStartRef.current = false;
 				stopAfterStartRef.current = false;
 				clearRecordingTimer();
-				let capturedAudio: PendingChatAudio | null = null;
 				try {
 					await recorder.stop();
-					const uri = recorder.uri;
-					if (uri) {
-						capturedAudio = {
-							uri,
-							durationMillis: 0,
-							durationLabel: formatDurationLabel(0),
-						};
-					}
 					playRecordStopBeep();
 				} catch {
-					setErrorMessage("Não foi possível finalizar a gravação.");
+					// Áudio interrompido antes de iniciar (< 1s) — descarta silenciosamente.
 				} finally {
 					isRecordingSessionRef.current = false;
 					setIsRecordingUi(false);
+					setPendingAudio(null);
+					setMaxDurationReached(false);
 					await setAudioModeAsync({
 						allowsRecording: false,
 						playsInSilentMode: true,
 					}).catch(() => undefined);
-				}
-				if (capturedAudio) {
-					await submitAudio(capturedAudio);
 				}
 				return;
 			}
@@ -726,20 +789,14 @@ export function useChat() {
 				clearRecordingTimer();
 				try {
 					await recorder.stop();
-					const uri = recorder.uri;
-					if (uri) {
-						setPendingAudio({
-							uri,
-							durationMillis: 0,
-							durationLabel: formatDurationLabel(0),
-						});
-					}
 					playRecordStopBeep();
 				} catch {
-					setErrorMessage("Não foi possível finalizar a gravação.");
+					// Áudio interrompido antes de iniciar (< 1s) — descarta silenciosamente.
 				} finally {
 					isRecordingSessionRef.current = false;
 					setIsRecordingUi(false);
+					setPendingAudio(null);
+					setMaxDurationReached(false);
 					await setAudioModeAsync({
 						allowsRecording: false,
 						playsInSilentMode: true,
@@ -780,13 +837,11 @@ export function useChat() {
 			}
 
 			isStoppingRecordingRef.current = true;
+			const durationMillis = getRecordedDurationMillis(
+				options?.reachedMaxDuration,
+			);
 			clearRecordingTimer();
 			setErrorMessage(null);
-
-			const rawDuration = recorder.getStatus().durationMillis ?? 0;
-			const durationMillis = options?.reachedMaxDuration
-				? MAX_RECORDING_DURATION_MS
-				: Math.min(MAX_RECORDING_DURATION_MS, rawDuration);
 
 			try {
 				await recorder.stop();
@@ -802,6 +857,12 @@ export function useChat() {
 					playsInSilentMode: true,
 				}).catch(() => undefined);
 				playRecordStopBeep();
+
+				if (!isValidAudioDuration(durationMillis)) {
+					setPendingAudio(null);
+					setMaxDurationReached(false);
+					return;
+				}
 
 				setPendingAudio({
 					uri,
@@ -823,7 +884,13 @@ export function useChat() {
 				}).catch(() => undefined);
 			}
 		},
-		[clearRecordingTimer, isSubmitting, playRecordStopBeep, recorder],
+		[
+			clearRecordingTimer,
+			getRecordedDurationMillis,
+			isSubmitting,
+			playRecordStopBeep,
+			recorder,
+		],
 	);
 
 	stopRecordingRef.current = stopRecording;
@@ -841,13 +908,10 @@ export function useChat() {
 		}
 
 		isStoppingRecordingRef.current = true;
+		const durationMillis = getRecordedDurationMillis(false);
 		clearRecordingTimer();
 		setErrorMessage(null);
 
-		const durationMillis = Math.min(
-			MAX_RECORDING_DURATION_MS,
-			recorder.getStatus().durationMillis ?? 0,
-		);
 		let capturedAudio: PendingChatAudio | null = null;
 
 		try {
@@ -864,6 +928,12 @@ export function useChat() {
 				playsInSilentMode: true,
 			}).catch(() => undefined);
 			playRecordStopBeep();
+
+			if (!isValidAudioDuration(durationMillis)) {
+				setPendingAudio(null);
+				setMaxDurationReached(false);
+				return;
+			}
 
 			capturedAudio = {
 				uri,
@@ -888,6 +958,7 @@ export function useChat() {
 		}
 	}, [
 		clearRecordingTimer,
+		getRecordedDurationMillis,
 		isSubmitting,
 		playRecordStopBeep,
 		recorder,
@@ -955,6 +1026,136 @@ export function useChat() {
 		await submitAudio(pendingAudio);
 	}, [isSubmitting, pendingAudio, recorder, submitAudio]);
 
+	const retryFailedMessage = useCallback(
+		async (messageId: string) => {
+			if (
+				isSubmitting ||
+				isSubmittingRef.current ||
+				isOutboxMessageInFlight(messageId)
+			) {
+				return;
+			}
+
+			const target = chatMessagesStore
+				.getState()
+				.messages.find(
+					(item) =>
+						item.id === messageId &&
+						item.role === "user" &&
+						item.status === "error",
+				);
+
+			if (!target) {
+				return;
+			}
+
+			const userId = userStore.getState().id;
+
+			if (
+				target.type === "audio" &&
+				(!target.audioUri || !isValidAudioDuration(target.durationMillis))
+			) {
+				setMessages((current) =>
+					current.filter((item) => item.id !== messageId),
+				);
+				await removeFailedOutboxMessage(messageId, userId);
+				return;
+			}
+
+			const messageDate = target.messageDate ?? toApiLocalDateTime(new Date());
+
+			isSubmittingRef.current = true;
+			markOutboxMessageInFlight(messageId, true);
+			setIsSubmitting(true);
+			setErrorMessage(null);
+
+			setMessages((current) =>
+				current.map((item) =>
+					item.id === messageId ? { ...item, status: "sending" } : item,
+				),
+			);
+
+			try {
+				const trimmedText = target.text?.trim();
+				const result =
+					target.type === "audio" && target.audioUri
+						? await chatService.createCost({
+								audio: {
+									uri: target.audioUri,
+									name: `${target.id}.m4a`,
+									mimeType: AUDIO_MIME_TYPE,
+									durationMillis: target.durationMillis,
+								},
+								messageDate,
+								idempotencyKey: target.id,
+							})
+						: await chatService.createCost({
+								message: trimmedText,
+								messageDate,
+								idempotencyKey: target.id,
+							});
+
+				setMessages((current) =>
+					current.map((item) =>
+						item.id === messageId ? { ...item, status: "sent" } : item,
+					),
+				);
+
+				await removeFailedOutboxMessage(messageId, userId);
+				appendCreateCostResult(appendMessage, result);
+				void refreshSuggestions();
+			} catch {
+				setMessages((current) =>
+					current.map((item) =>
+						item.id === messageId ? { ...item, status: "error" } : item,
+					),
+				);
+
+				if (target.type === "audio" && target.audioUri) {
+					void upsertFailedOutboxMessage(
+						{
+							id: target.id,
+							type: "audio",
+							audioUri: target.audioUri,
+							durationMillis: target.durationMillis,
+							durationLabel: target.durationLabel,
+							time: target.time,
+							messageDate,
+							createdAt: Date.now(),
+						},
+						userId,
+					);
+				} else if (target.text?.trim()) {
+					void upsertFailedOutboxMessage(
+						{
+							id: target.id,
+							type: "text",
+							text: target.text.trim(),
+							time: target.time,
+							messageDate,
+							createdAt: Date.now(),
+						},
+						userId,
+					);
+				}
+
+				setErrorMessage(SEND_ERROR_NOTIFICATION_MESSAGE);
+				showNotification(SEND_ERROR_NOTIFICATION_MESSAGE);
+			} finally {
+				markOutboxMessageInFlight(messageId, false);
+				isSubmittingRef.current = false;
+				setIsSubmitting(false);
+			}
+		},
+		[
+			appendMessage,
+			isSubmitting,
+			refreshSuggestions,
+			setMessages,
+			showNotification,
+		],
+	);
+
 	const toggleRecording = useCallback(async () => {
 		if (isRecordingSessionRef.current || recorder.isRecording) {
 			await stopRecording();
@@ -989,6 +1190,7 @@ export function useChat() {
 		toggleRecording,
 		discardPendingAudio,
 		sendPendingAudio,
+		retryFailedMessage,
 		reloadHistory,
 		refreshHistory,
 		refreshSuggestions,

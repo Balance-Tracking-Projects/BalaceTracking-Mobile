@@ -14,6 +14,7 @@ export type CreateCostInput = {
 	audio?: ChatAudioFile;
 	/** ISO local sem Z, ex.: 2026-08-19T00:34:40.309 */
 	messageDate?: string;
+	idempotencyKey?: string;
 };
 
 /** Schema alinhado ao POST /transactions (Postman Balancio). */
@@ -135,6 +136,7 @@ export type ChatUiMessage = {
 	currentTimeLabel?: string;
 	audioProgress?: number;
 	time?: string;
+	messageDate?: string;
 	status?: "sending" | "sent" | "error";
 	animateEntrance?: boolean;
 };

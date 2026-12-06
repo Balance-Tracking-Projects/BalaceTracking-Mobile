@@ -102,6 +102,7 @@ export function Chat() {
 		cancelRecording,
 		discardPendingAudio,
 		sendPendingAudio,
+		retryFailedMessage,
 		reloadHistory,
 		refreshHistory,
 		refreshSuggestions,
@@ -399,6 +400,14 @@ export function Chat() {
 		void cancelRecording();
 	}, [cancelRecording]);
 
+	const handleRetryMessage = useCallback(
+		(messageId: string) => {
+			stickToBottomRef.current = true;
+			void retryFailedMessage(messageId);
+		},
+		[retryFailedMessage],
+	);
+
 	const handleApplyDetectedPix = useCallback(() => {
 		if (!detectedPix || isRecording || isSubmitting) {
 			return;
@@ -655,7 +664,11 @@ export function Chat() {
 										</Box>
 									) : (
 										messages.map((message) => (
-											<ChatMessage key={message.id} message={message} />
+											<ChatMessage
+												key={message.id}
+												message={message}
+												onRetry={handleRetryMessage}
+											/>
 										))
 									)}
 									{isSubmitting ? <ChatTypingBubble /> : null}
