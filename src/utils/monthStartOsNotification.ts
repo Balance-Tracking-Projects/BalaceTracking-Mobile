@@ -3,6 +3,8 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
 import { navigationRef } from "@routes/navigationRef";
+import { captureAndRecordError } from "@sdks/sdkHub";
+import { firebaseErrorMessageStore } from "@store/firebaseErrorMessageStore";
 import { sessionStore } from "@store/sessionStore";
 import {
 	TAB_PAGE_ORDER,
@@ -14,7 +16,8 @@ import {
 	isMonthClosingAcknowledged,
 } from "@utils/monthClosingNotification";
 
-export const MONTH_START_CHANNEL_ID = "month-start-reminder";
+const LEGACY_MONTH_START_CHANNEL_ID = "month-start-reminder";
+export const MONTH_START_CHANNEL_ID = "month-start-reminder-v2";
 export const MONTH_START_NOTIFICATION_PREFIX = "month-start-balance-";
 export const MONTH_START_NOTIFICATION_TYPE = "month_start_balance";
 const LAST_HANDLED_NOTIFICATION_KEY = "@last_handled_notification_response";
@@ -39,6 +42,8 @@ const PT_BR_MONTH_NAMES = [
 
 const handledResponseKeys = new Set<string>();
 let notificationHandlerConfigured = false;
+let inFlightPermissionRequest: Promise<boolean> | null = null;
+let inFlightMonthStartSync: Promise<void> | null = null;
 
 export function buildMonthStartNotificationBody(monthIndex: number): string {
 	const safeIndex = ((monthIndex % 12) + 12) % 12;
@@ -66,137 +71,229 @@ export function configureNotificationHandler(): void {
 	});
 }
 
+export function hasExpectedAndroidChannel(
+	item: { trigger?: unknown; content?: { data?: unknown } },
+	expectedChannelId: string,
+): boolean {
+	if (Platform.OS !== "android") {
+		return true;
+	}
+
+	const trigger = item.trigger;
+	const triggerChannelId =
+		typeof trigger === "object" &&
+		trigger !== null &&
+		"channelId" in trigger
+			? (trigger as { channelId?: unknown }).channelId
+			: undefined;
+
+	const data = item.content?.data;
+	const dataChannelId =
+		typeof data === "object" && data !== null && "channelId" in data
+			? (data as { channelId?: unknown }).channelId
+			: undefined;
+
+	return (
+		triggerChannelId === expectedChannelId ||
+		dataChannelId === expectedChannelId
+	);
+}
+
+export function recordNotificationError(
+	functionName: string,
+	error: unknown,
+): void {
+	if (__DEV__) {
+		console.warn(`[notifications] ${functionName}:`, error);
+	}
+
+	try {
+		firebaseErrorMessageStore.getState().setFirebaseErrorMessage({
+			functionName,
+			errorMessage: error instanceof Error ? error.message : String(error),
+		});
+		void captureAndRecordError(functionName);
+	} catch {
+		// Nunca interrompe o fluxo caso o registro de telemetria falhe.
+	}
+}
+
 export async function ensureMonthStartNotificationChannel(): Promise<void> {
 	if (Platform.OS !== "android") {
 		return;
 	}
 
+	try {
+		await Notifications.deleteNotificationChannelAsync?.(
+			LEGACY_MONTH_START_CHANNEL_ID,
+		);
+	} catch {
+		// Ignora falha ao remover canal legado.
+	}
+
 	await Notifications.setNotificationChannelAsync(MONTH_START_CHANNEL_ID, {
 		name: "Lembrete mensal",
-		importance: Notifications.AndroidImportance.DEFAULT,
+		importance: Notifications.AndroidImportance.HIGH,
 		vibrationPattern: [0, 250, 250, 250],
 		lightColor: "#356B7D",
 	});
 }
 
 export async function ensureNotificationPermissions(): Promise<boolean> {
-	const current = await Notifications.getPermissionsAsync();
-	const currentGranted =
-		current.granted ||
-		current.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
-
-	if (currentGranted) {
-		return true;
+	if (inFlightPermissionRequest) {
+		return inFlightPermissionRequest;
 	}
 
-	if (current.canAskAgain === false) {
-		return false;
-	}
+	inFlightPermissionRequest = (async () => {
+		const current = await Notifications.getPermissionsAsync();
+		const currentGranted =
+			current.granted ||
+			current.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
 
-	const requested = await Notifications.requestPermissionsAsync();
-	return (
-		requested.granted ||
-		requested.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
-	);
+		if (currentGranted) {
+			return true;
+		}
+
+		if (current.canAskAgain === false) {
+			return false;
+		}
+
+		const requested = await Notifications.requestPermissionsAsync();
+		return (
+			requested.granted ||
+			requested.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
+		);
+	})().finally(() => {
+		inFlightPermissionRequest = null;
+	});
+
+	return inFlightPermissionRequest;
 }
 
 export async function syncMonthStartNotifications(userId?: string): Promise<void> {
-	try {
-		await ensureMonthStartNotificationChannel();
-		const granted = await ensureNotificationPermissions();
-		if (!granted) {
-			return;
-		}
+	if (inFlightMonthStartSync) {
+		return inFlightMonthStartSync;
+	}
 
-		const now = new Date();
-		const currentYear = now.getFullYear();
-		const currentMonth = now.getMonth();
-		const firstOfCurrentMonth = new Date(
-			currentYear,
-			currentMonth,
-			1,
-			MONTH_START_HOUR,
-			MONTH_START_MINUTE,
-			0,
-			0,
-		);
-		const currentYearMonth = getCurrentYearMonth(now);
-		const includeCurrentMonth =
-			firstOfCurrentMonth.getTime() > now.getTime() &&
-			!(await isMonthClosingAcknowledged(currentYearMonth, userId));
-		const startOffset = includeCurrentMonth ? 0 : 1;
+	inFlightMonthStartSync = (async () => {
+		try {
+			await ensureMonthStartNotificationChannel();
+			const granted = await ensureNotificationPermissions();
+			if (!granted) {
+				return;
+			}
 
-		const targets: Array<{
-			identifier: string;
-			yearMonth: string;
-			body: string;
-			triggerDate: Date;
-		}> = [];
-
-		for (let i = 0; i < MONTHS_AHEAD_TO_SCHEDULE; i += 1) {
-			const triggerDate = new Date(
+			const now = new Date();
+			const currentYear = now.getFullYear();
+			const currentMonth = now.getMonth();
+			const firstOfCurrentMonth = new Date(
 				currentYear,
-				currentMonth + startOffset + i,
+				currentMonth,
 				1,
 				MONTH_START_HOUR,
 				MONTH_START_MINUTE,
 				0,
 				0,
 			);
-			const yearMonth = getCurrentYearMonth(triggerDate);
-			targets.push({
-				identifier: buildMonthStartIdentifier(yearMonth),
-				yearMonth,
-				body: buildMonthStartNotificationBody(triggerDate.getMonth()),
-				triggerDate,
-			});
-		}
+			const currentYearMonth = getCurrentYearMonth(now);
+			const includeCurrentMonth =
+				firstOfCurrentMonth.getTime() > now.getTime() &&
+				!(await isMonthClosingAcknowledged(currentYearMonth, userId));
+			const startOffset = includeCurrentMonth ? 0 : 1;
 
-		const targetIds = new Set(targets.map((target) => target.identifier));
-		const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-		const scheduledIds = new Set<string>();
+			const targets: Array<{
+				identifier: string;
+				yearMonth: string;
+				body: string;
+				triggerDate: Date;
+			}> = [];
 
-		for (const item of scheduled) {
-			if (!item.identifier.startsWith(MONTH_START_NOTIFICATION_PREFIX)) {
-				continue;
+			for (let i = 0; i < MONTHS_AHEAD_TO_SCHEDULE; i += 1) {
+				const triggerDate = new Date(
+					currentYear,
+					currentMonth + startOffset + i,
+					1,
+					MONTH_START_HOUR,
+					MONTH_START_MINUTE,
+					0,
+					0,
+				);
+				const yearMonth = getCurrentYearMonth(triggerDate);
+				targets.push({
+					identifier: buildMonthStartIdentifier(yearMonth),
+					yearMonth,
+					body: buildMonthStartNotificationBody(triggerDate.getMonth()),
+					triggerDate,
+				});
 			}
 
-			if (!targetIds.has(item.identifier)) {
-				await Notifications.cancelScheduledNotificationAsync(item.identifier);
-				continue;
+			const targetIds = new Set(targets.map((target) => target.identifier));
+			const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+			const scheduledIds = new Set<string>();
+
+			for (const item of scheduled) {
+				if (!item.identifier.startsWith(MONTH_START_NOTIFICATION_PREFIX)) {
+					continue;
+				}
+
+				if (
+					!targetIds.has(item.identifier) ||
+					!hasExpectedAndroidChannel(item, MONTH_START_CHANNEL_ID)
+				) {
+					await Notifications.cancelScheduledNotificationAsync(item.identifier);
+					continue;
+				}
+
+				scheduledIds.add(item.identifier);
 			}
 
-			scheduledIds.add(item.identifier);
-		}
+			for (const target of targets) {
+				if (scheduledIds.has(target.identifier)) {
+					continue;
+				}
 
-		for (const target of targets) {
-			if (scheduledIds.has(target.identifier)) {
-				continue;
-			}
-
-			await Notifications.scheduleNotificationAsync({
-				identifier: target.identifier,
-				content: {
-					title: "Balancio",
-					body: target.body,
-					sound: true,
-					data: {
-						type: MONTH_START_NOTIFICATION_TYPE,
-						targetTab: "financas",
-						yearMonth: target.yearMonth,
+				await Notifications.scheduleNotificationAsync({
+					identifier: target.identifier,
+					content: {
+						title: "Balancio",
+						body: target.body,
+						sound: true,
+						data: {
+							type: MONTH_START_NOTIFICATION_TYPE,
+							targetTab: "financas",
+							yearMonth: target.yearMonth,
+							channelId: MONTH_START_CHANNEL_ID,
+						},
 					},
-				},
-				trigger: {
-					type: Notifications.SchedulableTriggerInputTypes.DATE,
-					date: target.triggerDate,
-					...(Platform.OS === "android"
-						? { channelId: MONTH_START_CHANNEL_ID }
-						: {}),
-				},
-			});
+					trigger: {
+						type: Notifications.SchedulableTriggerInputTypes.DATE,
+						date: target.triggerDate,
+						...(Platform.OS === "android"
+							? { channelId: MONTH_START_CHANNEL_ID }
+							: {}),
+					},
+				});
+			}
+		} catch (error) {
+			recordNotificationError("syncMonthStartNotifications", error);
+		} finally {
+			inFlightMonthStartSync = null;
+		}
+	})();
+
+	return inFlightMonthStartSync;
+}
+
+export async function cancelAllMonthStartNotifications(): Promise<void> {
+	try {
+		const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+		for (const item of scheduled) {
+			if (item.identifier.startsWith(MONTH_START_NOTIFICATION_PREFIX)) {
+				await Notifications.cancelScheduledNotificationAsync(item.identifier);
+			}
 		}
 	} catch {
-		// Falha no agendamento local nunca deve interromper o fluxo do aplicativo.
+		// Ignora erro ao limpar lembretes mensais no logout.
 	}
 }
 

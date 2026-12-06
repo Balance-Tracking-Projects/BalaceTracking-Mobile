@@ -5,6 +5,7 @@ import { chatMessagesStore } from "@store/chatMessagesStore";
 import { tagStore } from "@store/tagStore";
 import { userStore } from "@store/userStore";
 import { cancelAllContasDueNotifications } from "@utils/contasDueOsNotification";
+import { cancelAllMonthStartNotifications } from "@utils/monthStartOsNotification";
 
 export type AppInitialRoute =
 	| "appTabNavigator"
@@ -32,6 +33,7 @@ export const sessionStore = create<TSessionStore>((set) => ({
 		tagStore.getState().clearTags();
 		chatMessagesStore.getState().reset();
 		void cancelAllContasDueNotifications();
+		void cancelAllMonthStartNotifications();
 		set(() => ({
 			isAuthenticated: false,
 			initialAppRoute: "appTabNavigator",

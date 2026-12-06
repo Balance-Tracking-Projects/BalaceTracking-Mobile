@@ -9,7 +9,10 @@ import type {
 import { chatService } from "@services/chat.service";
 import { recurringService } from "@services/recurring.service";
 import { userService } from "@services/user.service";
-import { syncContasDueNotifications } from "@utils/contasDueOsNotification";
+import {
+	extractPaidRecurringIds,
+	syncContasDueNotifications,
+} from "@utils/contasDueOsNotification";
 import { formatBrlCurrency } from "@utils/formatters";
 import { toYearMonth } from "@utils/parseApiDateTime";
 import {
@@ -86,11 +89,7 @@ export function useContas() {
 				userService.getFinancialSummary().catch(() => null),
 			]);
 
-			const paidIds = new Set(
-				monthly.items
-					.map((item) => item.recurringTransactionId)
-					.filter((id): id is string => Boolean(id)),
-			);
+			const paidIds = extractPaidRecurringIds(monthly.items);
 
 			setItems(mapContas(recurring, paidIds, now));
 			void syncContasDueNotifications(recurring, paidIds);
@@ -182,15 +181,21 @@ export function useContas() {
 					now.getMonth() + 1,
 					now.getFullYear(),
 				);
-				const match = [...monthly.items]
-					.filter((item) => item.recurringTransactionId === id)
-					.sort((left, right) => {
-						const leftTime =
-							Date.parse(left.spentDate ?? left.createdDate ?? "") || 0;
-						const rightTime =
-							Date.parse(right.spentDate ?? right.createdDate ?? "") || 0;
-						return rightTime - leftTime;
-					})[0];
+				const matchingItems = monthly.items.filter(
+					(item) => item.recurringTransactionId === id,
+				);
+				const completedItems = matchingItems.filter(
+					(item) => item.status !== "PLANNED",
+				);
+				const match = [
+					...(completedItems.length > 0 ? completedItems : matchingItems),
+				].sort((left, right) => {
+					const leftTime =
+						Date.parse(left.spentDate ?? left.createdDate ?? "") || 0;
+					const rightTime =
+						Date.parse(right.spentDate ?? right.createdDate ?? "") || 0;
+					return rightTime - leftTime;
+				})[0];
 
 				return { entryId: match?.id, recurringId: id };
 			} catch (error) {

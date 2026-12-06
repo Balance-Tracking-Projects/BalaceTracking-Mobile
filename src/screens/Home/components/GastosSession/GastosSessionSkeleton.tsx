@@ -4,7 +4,7 @@ import { Text } from "@components/Text";
 import { theme } from "@theme/theme";
 
 const BUDGET_BAR_HEIGHT = theme.spacing.s8;
-const AVATAR_SIZE = theme.spacing.s40;
+const AVATAR_SIZE = theme.spacing.s36;
 const CHART_SIZE = 144;
 
 function TotalCardSkeleton() {
@@ -110,10 +110,11 @@ export function EntryRowSkeleton() {
 		<Box
 			alignItems="center"
 			backgroundColor="surface"
-			borderRadius="s20"
+			borderRadius="s16"
 			flexDirection="row"
-			gap="s12"
-			padding="s14"
+			gap="s10"
+			paddingHorizontal="s12"
+			paddingVertical="s10"
 			style={{
 				borderColor: theme.colors.border,
 				borderWidth: 1,
@@ -138,7 +139,7 @@ export function EntryRowSkeleton() {
 
 function EntriesSkeleton() {
 	return (
-		<Box gap="s12" marginBottom="s16">
+		<Box gap="s10" marginBottom="s16">
 			<Box
 				alignItems="center"
 				flexDirection="row"
@@ -153,9 +154,14 @@ function EntriesSkeleton() {
 				</Box>
 			</Box>
 
-			{Array.from({ length: 4 }).map((_, index) => (
-				<EntryRowSkeleton key={`entry-skel-${index}`} />
-			))}
+			<Box gap="s6">
+				<Box paddingHorizontal="s4">
+					<SkeletonBlock height={12} width={96} />
+				</Box>
+				{Array.from({ length: 4 }).map((_, index) => (
+					<EntryRowSkeleton key={`entry-skel-${index}`} />
+				))}
+			</Box>
 		</Box>
 	);
 }

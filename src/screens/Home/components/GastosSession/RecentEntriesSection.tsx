@@ -1,6 +1,14 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type LayoutChangeEvent } from "react-native";
+import {
+	Fragment,
+	memo,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { StyleSheet, type LayoutChangeEvent } from "react-native";
 
 import { Box, InputBox, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
@@ -18,18 +26,19 @@ import { theme } from "@theme/theme";
 import { formatApiDate, parseApiDateTime } from "@utils/parseApiDateTime";
 
 import { FilterEntriesModal } from "./FilterEntriesModal";
+import { formatDayDiffLabel, groupEntriesByDate } from "./groupEntriesByDate";
 import {
 	SORT_OPTIONS,
 	SortEntriesModal,
 	type SortOption,
 } from "./SortEntriesModal";
 
-const AVATAR_SIZE = theme.spacing.s40;
-const CHEVRON_SIZE = theme.spacing.s16;
+const AVATAR_SIZE = theme.spacing.s36;
+const CHEVRON_SIZE = theme.spacing.s14;
 const ICON_STROKE_WIDTH = 2;
 const ENTRIES_LIMIT = 20;
 const HIGHLIGHT_MS = 2000;
-const HIGHLIGHT_MARGIN = theme.spacing.s8;
+const HIGHLIGHT_MARGIN = theme.spacing.s4;
 
 type RecentEntriesSectionProps = {
 	entries: MonthlyCostItem[];
@@ -45,6 +54,13 @@ const PLANNED_ACCENT = "#E8A838";
 
 function formatEntryDate(value?: string): string {
 	return formatApiDate(value);
+}
+
+function resolveEntryKey(entry: MonthlyCostItem, index: number): string {
+	return (
+		entry.id ??
+		`${entry.recurringTransactionId ?? entry.title}-${entry.spentDate ?? index}`
+	);
 }
 
 function getEntryTime(entry: MonthlyCostItem): number {
@@ -106,7 +122,11 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 	const highlightRequestId = entryHighlightStore((state) => state.requestId);
 	const highlightEntryId = entryHighlightStore((state) => state.entryId);
 	const highlightRecurringId = entryHighlightStore((state) => state.recurringId);
-	const rowOffsetsRef = useRef<Record<string, number>>({});
+	const rowOffsetsRef = useRef<
+		Record<string, { y: number; groupKey: string | null }>
+	>({});
+	const listOffsetRef = useRef(0);
+	const groupOffsetsRef = useRef<Record<string, number>>({});
 	const sectionOffsetRef = useRef(0);
 	const handledRequestRef = useRef(0);
 
@@ -158,19 +178,36 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 		[filteredEntries, sortBy],
 	);
 
+	const isGroupedByDate = sortBy === "recente" || sortBy === "antigo";
+
+	const dateGroups = useMemo(
+		() => (isGroupedByDate ? groupEntriesByDate(sortedEntries, year) : []),
+		[isGroupedByDate, sortedEntries, year],
+	);
+
+	const entryKeyMap = useMemo(() => {
+		const map = new Map<MonthlyCostItem, string>();
+		sortedEntries.forEach((entry, index) => {
+			map.set(entry, resolveEntryKey(entry, index));
+		});
+		return map;
+	}, [sortedEntries]);
+
 	useEffect(() => {
-		const nextKeys = new Set(
-			sortedEntries.map((entry, index) =>
-				entry.id ??
-				`${entry.recurringTransactionId ?? entry.title}-${entry.spentDate ?? index}`,
-			),
-		);
+		const nextKeys = new Set(entryKeyMap.values());
 		for (const key of Object.keys(rowOffsetsRef.current)) {
 			if (!nextKeys.has(key)) {
 				delete rowOffsetsRef.current[key];
 			}
 		}
-	}, [sortedEntries]);
+
+		const nextGroupKeys = new Set(dateGroups.map((group) => group.key));
+		for (const key of Object.keys(groupOffsetsRef.current)) {
+			if (!nextGroupKeys.has(key)) {
+				delete groupOffsetsRef.current[key];
+			}
+		}
+	}, [dateGroups, entryKeyMap]);
 
 	const sortLabel =
 		SORT_OPTIONS.find((option) => option.value === sortBy)?.label ?? "Recente";
@@ -225,10 +262,6 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 		});
 	};
 
-	const resolveEntryKey = (entry: MonthlyCostItem, index: number) =>
-		entry.id ??
-		`${entry.recurringTransactionId ?? entry.title}-${entry.spentDate ?? index}`;
-
 	useEffect(() => {
 		if (!highlightRequestId || highlightRequestId === handledRequestRef.current) {
 			return;
@@ -247,19 +280,28 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 		}
 
 		handledRequestRef.current = highlightRequestId;
-		const key = resolveEntryKey(target, sortedEntries.indexOf(target));
+		const key =
+			entryKeyMap.get(target) ??
+			resolveEntryKey(target, sortedEntries.indexOf(target));
 		setHighlightedKey(key);
 
 		const scrollAttempts = [80, 220, 480];
 		const scrollTimers = scrollAttempts.map((delay) =>
 			setTimeout(() => {
-				const rowY = rowOffsetsRef.current[key];
-				if (typeof rowY !== "number" || !onRequestScrollToY) {
+				const rowMeta = rowOffsetsRef.current[key];
+				if (!rowMeta || !onRequestScrollToY) {
 					return;
 				}
+				const groupY = rowMeta.groupKey
+					? (groupOffsetsRef.current[rowMeta.groupKey] ?? 0)
+					: 0;
 				// Empurra um pouco mais pra baixo para o card ficar visível na viewport.
 				onRequestScrollToY(
-					sectionOffsetRef.current + rowY - theme.spacing.s24,
+					sectionOffsetRef.current +
+						listOffsetRef.current +
+						groupY +
+						rowMeta.y -
+						theme.spacing.s24,
 				);
 			}, delay),
 		);
@@ -270,6 +312,7 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 			}
 		};
 	}, [
+		entryKeyMap,
 		highlightEntryId,
 		highlightRecurringId,
 		highlightRequestId,
@@ -290,10 +333,117 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 		return () => clearTimeout(clearHighlightTimer);
 	}, [highlightedKey]);
 
+	const renderEntryCard = (
+		entry: MonthlyCostItem,
+		key: string,
+		groupKey: string | null,
+		showDateInSubtitle: boolean,
+	) => {
+		const category = entry.tags[0]?.trim() || "Outros";
+		const color = getCategoryColor(category, colorScope);
+		const initial = entry.title.trim().charAt(0).toUpperCase() || "?";
+		const isHighlighted = highlightedKey === key;
+		const isIncome = entry.type === "INCOME";
+		const isPlanned = entry.status === "PLANNED";
+		const isVariablePlanned = isPlanned && entry.amountType === "VARIABLE";
+		const amountLabel = isVariablePlanned
+			? "—"
+			: isIncome
+				? `+${formatCurrency(entry.price)}`
+				: formatCurrency(entry.price);
+
+		return (
+			<TouchableOpacityBox
+				key={key}
+				accessibilityRole="button"
+				activeOpacity={0.85}
+				alignItems="center"
+				backgroundColor="surface"
+				borderRadius="s16"
+				flexDirection="row"
+				gap="s10"
+				onLayout={(event: LayoutChangeEvent) => {
+					rowOffsetsRef.current[key] = {
+						y: event.nativeEvent.layout.y,
+						groupKey,
+					};
+				}}
+				onPress={() => openEntry(entry)}
+				paddingHorizontal="s12"
+				paddingVertical="s10"
+				style={{
+					borderColor: isHighlighted
+						? theme.colors.success
+						: isPlanned
+							? PLANNED_ACCENT
+							: theme.colors.border,
+					borderWidth: isHighlighted || isPlanned ? 2 : 1,
+					marginVertical: isHighlighted ? HIGHLIGHT_MARGIN : 0,
+					opacity: isPlanned ? 0.92 : 1,
+				}}
+			>
+				<Box
+					alignItems="center"
+					borderRadius="s50"
+					height={AVATAR_SIZE}
+					justifyContent="center"
+					style={{
+						backgroundColor: isPlanned ? PLANNED_ACCENT : color,
+					}}
+					width={AVATAR_SIZE}
+				>
+					<Text color="white" fontWeight="bold" preset="body_14/16">
+						{initial}
+					</Text>
+				</Box>
+
+				<Box flex={1} gap="s2">
+					<Text
+						color="textPrimary"
+						fontWeight="semibold"
+						numberOfLines={1}
+						preset="body_14/20"
+					>
+						{entry.title}
+					</Text>
+					<Text
+						color="textSecondary"
+						fontWeight="regular"
+						numberOfLines={1}
+						preset="body_12/14"
+					>
+						{isPlanned
+							? `Pendente · ${category}`
+							: showDateInSubtitle
+								? `${category} · ${formatEntryDate(entry.spentDate)}`
+								: category}
+					</Text>
+				</Box>
+
+				<Box alignItems="center" flexDirection="row" gap="s4">
+					<Text
+						color={isIncome ? undefined : "textPrimary"}
+						fontWeight="bold"
+						preset="body_14/20"
+						style={isIncome ? { color: "#3B82F6" } : undefined}
+					>
+						{amountLabel}
+					</Text>
+					<Icon
+						color="neutral__06"
+						icon="ChevronRight"
+						size={CHEVRON_SIZE}
+						strokeWidth={ICON_STROKE_WIDTH}
+					/>
+				</Box>
+			</TouchableOpacityBox>
+		);
+	};
+
 	return (
 		<>
 			<Box
-				gap="s12"
+				gap="s10"
 				marginBottom="s16"
 				onLayout={(event: LayoutChangeEvent) => {
 					sectionOffsetRef.current = event.nativeEvent.layout.y;
@@ -457,104 +607,95 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 								: "Nenhum lançamento neste período."}
 						</Text>
 					</Box>
-				) : (
-					sortedEntries.map((entry, index) => {
-						const category = entry.tags[0]?.trim() || "Outros";
-						const color = getCategoryColor(category, colorScope);
-						const initial = entry.title.trim().charAt(0).toUpperCase() || "?";
-						const key = resolveEntryKey(entry, index);
-						const isHighlighted = highlightedKey === key;
-						const isIncome = entry.type === "INCOME";
-						const isPlanned = entry.status === "PLANNED";
-						const isVariablePlanned =
-							isPlanned && entry.amountType === "VARIABLE";
-						const amountLabel = isVariablePlanned
-							? "—"
-							: isIncome
-								? `+${formatCurrency(entry.price)}`
-								: formatCurrency(entry.price);
+				) : isGroupedByDate ? (
+					<Box
+						onLayout={(event: LayoutChangeEvent) => {
+							listOffsetRef.current = event.nativeEvent.layout.y;
+						}}
+					>
+						{dateGroups.map((group, groupIndex) => (
+							<Fragment key={group.key}>
+								{groupIndex > 0 ? (
+									group.daysSincePrevious !== null ? (
+										<Box
+											alignItems="center"
+											flexDirection="row"
+											gap="s8"
+											paddingHorizontal="s8"
+											paddingVertical="s8"
+										>
+											<Box
+												flex={1}
+												style={{
+													backgroundColor: theme.colors.border,
+													height: StyleSheet.hairlineWidth,
+												}}
+											/>
+											<Text
+												color="textSecondary"
+												fontWeight="medium"
+												preset="body_10/16"
+											>
+												{formatDayDiffLabel(group.daysSincePrevious)}
+											</Text>
+											<Box
+												flex={1}
+												style={{
+													backgroundColor: theme.colors.border,
+													height: StyleSheet.hairlineWidth,
+												}}
+											/>
+										</Box>
+									) : (
+										<Box height={theme.spacing.s12} />
+									)
+								) : null}
 
-						return (
-							<TouchableOpacityBox
-								key={key}
-								accessibilityRole="button"
-								activeOpacity={0.85}
-								alignItems="center"
-								backgroundColor="surface"
-								borderRadius="s20"
-								flexDirection="row"
-								gap="s12"
-								onLayout={(event: LayoutChangeEvent) => {
-									rowOffsetsRef.current[key] = event.nativeEvent.layout.y;
-								}}
-								onPress={() => openEntry(entry)}
-								padding="s14"
-								style={{
-									borderColor: isHighlighted
-										? theme.colors.success
-										: isPlanned
-											? PLANNED_ACCENT
-											: theme.colors.border,
-									borderWidth: isHighlighted || isPlanned ? 2 : 1,
-									marginVertical: isHighlighted ? HIGHLIGHT_MARGIN : 0,
-									opacity: isPlanned ? 0.92 : 1,
-								}}
-							>
 								<Box
-									alignItems="center"
-									borderRadius="s50"
-									height={AVATAR_SIZE}
-									justifyContent="center"
-									style={{
-										backgroundColor: isPlanned ? PLANNED_ACCENT : color,
+									gap="s6"
+									onLayout={(event: LayoutChangeEvent) => {
+										groupOffsetsRef.current[group.key] =
+											event.nativeEvent.layout.y;
 									}}
-									width={AVATAR_SIZE}
 								>
-									<Text color="white" fontWeight="bold" preset="body_14/20">
-										{initial}
-									</Text>
-								</Box>
+									<Box paddingHorizontal="s4">
+										<Text
+											color="textSecondary"
+											fontWeight="semibold"
+											preset="body_12/14"
+										>
+											{group.label}
+										</Text>
+									</Box>
 
-								<Box flex={1} gap="s2">
-									<Text
-										color="textPrimary"
-										fontWeight="semibold"
-										numberOfLines={1}
-										preset="body_14/20"
-									>
-										{entry.title}
-									</Text>
-									<Text
-										color="textSecondary"
-										fontWeight="regular"
-										numberOfLines={1}
-										preset="body_12/14"
-									>
-										{isPlanned
-											? `Pendente · ${category}`
-											: `${category} · ${formatEntryDate(entry.spentDate)}`}
-									</Text>
+									{group.entries.map((entry, index) =>
+										renderEntryCard(
+											entry,
+											entryKeyMap.get(entry) ?? resolveEntryKey(entry, index),
+											group.key,
+											false,
+										),
+									)}
 								</Box>
-
-								<Box alignItems="center" flexDirection="row" gap="s4">
-									<Text
-										color={isIncome ? undefined : "textPrimary"}
-										fontWeight="bold"
-										preset="body_14/20"
-										style={isIncome ? { color: "#3B82F6" } : undefined}
-									>
-										{amountLabel}
-									</Text>
-									<Icon
-										color="neutral__06"
-										icon="ChevronRight"
-										size={CHEVRON_SIZE}
-										strokeWidth={ICON_STROKE_WIDTH}
-									/>
-								</Box>
-							</TouchableOpacityBox>
-						);
-					})
+							</Fragment>
+						))}
+					</Box>
+				) : (
+					<Box
+						gap="s6"
+						onLayout={(event: LayoutChangeEvent) => {
+							listOffsetRef.current = event.nativeEvent.layout.y;
+						}}
+					>
+						{sortedEntries.map((entry, index) =>
+							renderEntryCard(
+								entry,
+								entryKeyMap.get(entry) ?? resolveEntryKey(entry, index),
+								null,
+								true,
+							),
+						)}
+					</Box>
 				)}
 			</Box>
 

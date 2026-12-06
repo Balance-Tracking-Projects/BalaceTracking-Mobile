@@ -1,17 +1,23 @@
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
+import type { MonthlyCostItem } from "@domain/chat";
 import type { RecurringTransaction } from "@domain/recurring";
 import { chatService } from "@services/chat.service";
 import { recurringService } from "@services/recurring.service";
-import { ensureNotificationPermissions } from "@utils/monthStartOsNotification";
+import {
+	ensureNotificationPermissions,
+	hasExpectedAndroidChannel,
+	recordNotificationError,
+} from "@utils/monthStartOsNotification";
 import { toYearMonth } from "@utils/parseApiDateTime";
 import {
 	effectiveDueDay,
 	isRecurringScheduledInMonth,
 } from "@utils/recurringSchedule";
 
-export const CONTAS_DUE_CHANNEL_ID = "contas-due-reminder";
+const LEGACY_CONTAS_DUE_CHANNEL_ID = "contas-due-reminder";
+export const CONTAS_DUE_CHANNEL_ID = "contas-due-reminder-v2";
 export const CONTAS_DUE_NOTIFICATION_PREFIX = "contas-due-";
 export const CONTAS_DUE_NOTIFICATION_TYPE = "contas_due_today";
 const CONTAS_DUE_HOUR = 8;
@@ -33,14 +39,38 @@ export function buildContasDueIdentifier(dateKey: string): string {
 	return `${CONTAS_DUE_NOTIFICATION_PREFIX}${dateKey}`;
 }
 
+export function extractPaidRecurringIds(
+	items: MonthlyCostItem[],
+): Set<string> {
+	return new Set(
+		items
+			.filter(
+				(item) =>
+					item.status !== "PLANNED" &&
+					item.status !== "PENDING" &&
+					item.status !== "OVERDUE",
+			)
+			.map((item) => item.recurringTransactionId)
+			.filter((id): id is string => Boolean(id)),
+	);
+}
+
 export async function ensureContasDueNotificationChannel(): Promise<void> {
 	if (Platform.OS !== "android") {
 		return;
 	}
 
+	try {
+		await Notifications.deleteNotificationChannelAsync?.(
+			LEGACY_CONTAS_DUE_CHANNEL_ID,
+		);
+	} catch {
+		// Ignora falha ao remover canal legado.
+	}
+
 	await Notifications.setNotificationChannelAsync(CONTAS_DUE_CHANNEL_ID, {
 		name: "Lembrete de contas",
-		importance: Notifications.AndroidImportance.DEFAULT,
+		importance: Notifications.AndroidImportance.HIGH,
 		vibrationPattern: [0, 250, 250, 250],
 		lightColor: "#356B7D",
 	});
@@ -132,7 +162,10 @@ export async function syncContasDueNotifications(
 				continue;
 			}
 
-			if (!targetIds.has(item.identifier)) {
+			if (
+				!targetIds.has(item.identifier) ||
+				!hasExpectedAndroidChannel(item, CONTAS_DUE_CHANNEL_ID)
+			) {
 				await Notifications.cancelScheduledNotificationAsync(item.identifier);
 				continue;
 			}
@@ -156,6 +189,7 @@ export async function syncContasDueNotifications(
 						type: CONTAS_DUE_NOTIFICATION_TYPE,
 						targetTab: "contas",
 						dateKey: target.dateKey,
+						channelId: CONTAS_DUE_CHANNEL_ID,
 					},
 				},
 				trigger: {
@@ -167,8 +201,8 @@ export async function syncContasDueNotifications(
 				},
 			});
 		}
-	} catch {
-		// Falha no agendamento local nunca deve interromper o fluxo de Contas.
+	} catch (error) {
+		recordNotificationError("syncContasDueNotifications", error);
 	}
 }
 
@@ -185,15 +219,11 @@ export async function syncContasDueNotificationsFromApi(): Promise<void> {
 				chatService.listCostsByMonth(now.getMonth() + 1, now.getFullYear()),
 			]);
 
-			const paidIds = new Set(
-				monthly.items
-					.map((item) => item.recurringTransactionId)
-					.filter((id): id is string => Boolean(id)),
-			);
+			const paidIds = extractPaidRecurringIds(monthly.items);
 
 			await syncContasDueNotifications(recurring, paidIds);
-		} catch {
-			// Ignora erros de rede ao sincronizar lembretes em segundo plano.
+		} catch (error) {
+			recordNotificationError("syncContasDueNotificationsFromApi", error);
 		} finally {
 			inFlightContasSync = null;
 		}
