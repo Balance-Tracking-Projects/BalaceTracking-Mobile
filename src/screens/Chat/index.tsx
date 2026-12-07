@@ -1,16 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StatusBar } from "expo-status-bar";
-import {
-	useFocusEffect,
-} from "@react-navigation/native";
+import { useFocusEffect } from "@react-navigation/native";
 import {
 	ActivityIndicator,
 	AppState,
+	FlatList,
 	Keyboard,
-	type NativeScrollEvent,
-	type NativeSyntheticEvent,
-	RefreshControl,
-	ScrollView,
+	Platform,
+	type ListRenderItemInfo,
 } from "react-native";
 import {
 	KeyboardAvoidingView,
@@ -35,6 +32,7 @@ import {
 } from "@components/Box";
 import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
+import type { ChatUiMessage } from "@domain/chat";
 import { MAX_RECORDING_DURATION_MS, useChat } from "@hooks/useChat";
 import { tabPageStore } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
@@ -44,8 +42,14 @@ import {
 	readNewPixFromClipboard,
 } from "@utils/pixClipboardParser";
 
-import { ChatAudioPlaybackProvider } from "./components/ChatAudioPlaybackContext";
-import { ChatComposer } from "./components/ChatComposer";
+import {
+	ChatAudioPlaybackProvider,
+	stopAllAudioPlayback,
+} from "./components/ChatAudioPlaybackContext";
+import {
+	ChatComposer,
+	type ExternalDraftRequest,
+} from "./components/ChatComposer";
 import { ChatMessage } from "./components/ChatMessage";
 import { ChatTypingBubble } from "./components/ChatTypingBubble";
 
@@ -54,34 +58,37 @@ const ICON_STROKE_WIDTH = 2;
 const GRADIENT_HEIGHT = theme.spacing.s120 + theme.spacing.s72;
 const COMPOSER_PADDING_BOTTOM = theme.spacing.s8;
 const LIST_PADDING_BOTTOM = theme.spacing.s16;
-const NEAR_BOTTOM_THRESHOLD = 80;
+
+const LINEAR_GRADIENT_COLORS = [
+	theme.colors.primary,
+	theme.colors.midnight,
+] as const;
+const GRADIENT_START = { x: 0.5, y: 0 };
+const GRADIENT_END = { x: 0.5, y: 1 };
+const GRADIENT_LOCATIONS = [0, 1] as const;
+
+const LIST_CONTENT_STYLE = {
+	paddingBottom: theme.spacing.s12,
+	paddingTop: LIST_PADDING_BOTTOM,
+} as const;
 
 const KeyboardAvoidingBox =
 	createBoxComponent<KeyboardAvoidingViewProps>(KeyboardAvoidingView);
 
-type PendingPrependAdjust = {
-	offset: number;
-	contentHeight: number;
-};
+const keyExtractor = (item: ChatUiMessage) => item.id;
 
-export function Chat() {
+export const Chat = memo(function Chat() {
 	const insets = useSafeAreaInsets();
-	const scrollRef = useRef<ScrollView>(null);
-	/** Só cola no fim em entrada / envio / teclado — nunca após refresh. */
-	const stickToBottomRef = useRef(true);
-	const needsInitialPinRef = useRef(true);
-	const contentHeightRef = useRef(0);
-	const scrollOffsetRef = useRef(0);
-	const pendingPrependAdjustRef = useRef<PendingPrependAdjust | null>(null);
-	const [isListPinned, setIsListPinned] = useState(false);
+	const listRef = useRef<FlatList<ChatUiMessage>>(null);
 	const [detectedPix, setDetectedPix] = useState<DetectedPix | null>(null);
+	const [externalDraft, setExternalDraft] =
+		useState<ExternalDraftRequest | null>(null);
 	const [composerFocusTrigger, setComposerFocusTrigger] = useState(0);
 	const isScreenMountedRef = useRef(true);
+	const externalDraftIdRef = useRef(0);
 	const { progress } = useReanimatedKeyboardAnimation();
 
 	const {
-		draft,
-		setDraft,
 		suggestions,
 		messages,
 		isSubmitting,
@@ -91,7 +98,6 @@ export function Chat() {
 		hasMoreHistory,
 		pendingAudio,
 		isRecording,
-		recordingDurationMs,
 		maxDurationReached,
 		notification,
 		dismissNotification,
@@ -140,12 +146,13 @@ export function Chat() {
 	useFocusEffect(
 		useCallback(() => {
 			if (tabPageStore.getState().activePage === "chat") {
-				void reloadHistoryRef.current();
+				void reloadHistoryRef.current({ minStaleMs: 30_000 });
 				void refreshSuggestionsRef.current();
 				void checkClipboardForPixRef.current();
 			}
 			return () => {
 				Keyboard.dismiss();
+				stopAllAudioPlayback();
 				void cancelRecordingRef.current({ silent: true });
 			};
 		}, []),
@@ -154,13 +161,12 @@ export function Chat() {
 	useEffect(() => {
 		const unsubscribe = tabPageStore.subscribe((state, previous) => {
 			if (state.activePage === "chat" && previous.activePage !== "chat") {
-				stickToBottomRef.current = true;
-				pendingPrependAdjustRef.current = null;
-				void reloadHistoryRef.current();
+				void reloadHistoryRef.current({ minStaleMs: 30_000 });
 				void refreshSuggestionsRef.current();
 				void checkClipboardForPixRef.current();
 			} else if (previous.activePage === "chat" && state.activePage !== "chat") {
 				Keyboard.dismiss();
+				stopAllAudioPlayback();
 				void cancelRecordingRef.current({ silent: true });
 			}
 		});
@@ -176,7 +182,7 @@ export function Chat() {
 				nextState === "active" &&
 				tabPageStore.getState().activePage === "chat"
 			) {
-				void reloadHistoryRef.current();
+				void reloadHistoryRef.current({ minStaleMs: 30_000 });
 				void refreshSuggestionsRef.current();
 				void checkClipboardForPixRef.current();
 			}
@@ -187,93 +193,20 @@ export function Chat() {
 	}, []);
 
 	const scrollToLatest = useCallback((animated = false) => {
+		if (tabPageStore.getState().activePage !== "chat") {
+			return;
+		}
 		requestAnimationFrame(() => {
-			scrollRef.current?.scrollToEnd({ animated });
+			listRef.current?.scrollToOffset({ offset: 0, animated });
 		});
 	}, []);
 
-	const pinToBottomSilently = useCallback(() => {
-		scrollToLatest(false);
-		requestAnimationFrame(() => {
-			scrollToLatest(false);
-			needsInitialPinRef.current = false;
-			stickToBottomRef.current = true;
-			setIsListPinned(true);
-		});
-	}, [scrollToLatest]);
-
-	const restoreScrollAfterPrepend = useCallback((nextContentHeight: number) => {
-		const pending = pendingPrependAdjustRef.current;
-		if (!pending) {
-			return false;
-		}
-
-		const delta = nextContentHeight - pending.contentHeight;
-		if (delta <= 0) {
-			return false;
-		}
-
-		const nextOffset = Math.max(0, pending.offset + delta);
-		pendingPrependAdjustRef.current = null;
-		scrollOffsetRef.current = nextOffset;
-		scrollRef.current?.scrollTo({ y: nextOffset, animated: false });
-		return true;
-	}, []);
-
-	useFocusEffect(
-		useCallback(() => {
-			stickToBottomRef.current = true;
-			pendingPrependAdjustRef.current = null;
-
-			// Evita sumir as mensagens (opacity 0) ao voltar de telas como
-			// Gerenciar categorias — só esconde no pin inicial sem histórico.
-			if (messages.length > 0) {
-				needsInitialPinRef.current = false;
-				pinToBottomSilently();
-				return;
-			}
-
-			needsInitialPinRef.current = true;
-			setIsListPinned(false);
-		}, [messages.length, pinToBottomSilently]),
-	);
-
 	useEffect(() => {
-		if (isLoadingHistory || isRefreshingHistory) {
+		if (!isSubmitting || isRefreshingHistory) {
 			return;
 		}
-
-		if (needsInitialPinRef.current) {
-			pinToBottomSilently();
-		}
-	}, [
-		isLoadingHistory,
-		isRefreshingHistory,
-		messages.length,
-		pinToBottomSilently,
-	]);
-
-	useEffect(() => {
-		if (isRefreshingHistory) {
-			return;
-		}
-
-		if (pendingPrependAdjustRef.current) {
-			const restored = restoreScrollAfterPrepend(contentHeightRef.current);
-			if (!restored) {
-				pendingPrependAdjustRef.current = null;
-			}
-		}
-	}, [isRefreshingHistory, restoreScrollAfterPrepend]);
-
-	useEffect(() => {
-		if (!isSubmitting || isRefreshingHistory || pendingPrependAdjustRef.current) {
-			return;
-		}
-
-		stickToBottomRef.current = true;
 		scrollToLatest(true);
-	}, [isSubmitting, isRefreshingHistory, messages, scrollToLatest]);
+	}, [isSubmitting, isRefreshingHistory, messages.length, scrollToLatest]);
 
 	useKeyboardHandler(
 		{
@@ -293,72 +226,12 @@ export function Chat() {
 		[scrollToLatest],
 	);
 
-	const handleContentSizeChange = useCallback(
-		(_width: number, height: number) => {
-			contentHeightRef.current = height;
-
-			if (restoreScrollAfterPrepend(height)) {
-				return;
-			}
-
-			if (pendingPrependAdjustRef.current || isRefreshingHistory) {
-				return;
-			}
-
-			if (needsInitialPinRef.current && !isLoadingHistory) {
-				pinToBottomSilently();
-				return;
-			}
-
-			if (stickToBottomRef.current) {
-				scrollToLatest(false);
-			}
-		},
-		[
-			isLoadingHistory,
-			isRefreshingHistory,
-			pinToBottomSilently,
-			restoreScrollAfterPrepend,
-			scrollToLatest,
-		],
-	);
-
-	const handleScroll = useCallback(
-		(event: NativeSyntheticEvent<NativeScrollEvent>) => {
-			const { contentOffset, contentSize, layoutMeasurement } =
-				event.nativeEvent;
-
-			scrollOffsetRef.current = contentOffset.y;
-			contentHeightRef.current = contentSize.height;
-
-			if (
-				isRefreshingHistory ||
-				needsInitialPinRef.current ||
-				pendingPrependAdjustRef.current
-			) {
-				return;
-			}
-
-			const distanceFromBottom =
-				contentSize.height - layoutMeasurement.height - contentOffset.y;
-
-			stickToBottomRef.current = distanceFromBottom <= NEAR_BOTTOM_THRESHOLD;
-		},
-		[isRefreshingHistory],
-	);
-
-	const handleRefresh = useCallback(() => {
-		if (!hasMoreHistory || isRefreshingHistory) {
+	const handleLoadMoreHistory = useCallback(() => {
+		if (!hasMoreHistory || isRefreshingHistory || isLoadingHistory) {
 			return;
 		}
-
-		stickToBottomRef.current = false;
-		pendingPrependAdjustRef.current = {
-			offset: scrollOffsetRef.current,
-			contentHeight: contentHeightRef.current,
-		};
 		void refreshHistory();
-	}, [hasMoreHistory, isRefreshingHistory, refreshHistory]);
+	}, [hasMoreHistory, isLoadingHistory, isRefreshingHistory, refreshHistory]);
 
 	const composerPaddingStyle = useAnimatedStyle(
 		() => ({
@@ -371,30 +244,31 @@ export function Chat() {
 		[insets.bottom],
 	);
 
-	const handleSend = useCallback(() => {
-		stickToBottomRef.current = true;
-		void sendTextMessage();
-	}, [sendTextMessage]);
+	const handleSend = useCallback(
+		(text: string) => {
+			scrollToLatest(true);
+			void sendTextMessage(text);
+		},
+		[scrollToLatest, sendTextMessage],
+	);
 
 	const handleSendPendingAudio = useCallback(() => {
-		stickToBottomRef.current = true;
+		scrollToLatest(true);
 		void sendPendingAudio();
-	}, [sendPendingAudio]);
+	}, [scrollToLatest, sendPendingAudio]);
 
 	const handleStartRecording = useCallback(() => {
-		stickToBottomRef.current = true;
 		void startRecording();
 	}, [startRecording]);
 
 	const handleStopRecording = useCallback(() => {
-		stickToBottomRef.current = true;
 		void stopRecording();
 	}, [stopRecording]);
 
 	const handleStopAndSendRecording = useCallback(() => {
-		stickToBottomRef.current = true;
+		scrollToLatest(true);
 		void stopAndSendRecording();
-	}, [stopAndSendRecording]);
+	}, [scrollToLatest, stopAndSendRecording]);
 
 	const handleCancelRecording = useCallback(() => {
 		void cancelRecording();
@@ -402,10 +276,10 @@ export function Chat() {
 
 	const handleRetryMessage = useCallback(
 		(messageId: string) => {
-			stickToBottomRef.current = true;
+			scrollToLatest(true);
 			void retryFailedMessage(messageId);
 		},
-		[retryFailedMessage],
+		[retryFailedMessage, scrollToLatest],
 	);
 
 	const handleApplyDetectedPix = useCallback(() => {
@@ -415,7 +289,11 @@ export function Chat() {
 		if (pendingAudio) {
 			discardPendingAudio();
 		}
-		setDraft(detectedPix.draftMessage);
+		externalDraftIdRef.current += 1;
+		setExternalDraft({
+			id: externalDraftIdRef.current,
+			text: detectedPix.draftMessage,
+		});
 		setComposerFocusTrigger((count) => count + 1);
 		void markPixClipboardHandled(detectedPix.raw);
 		setDetectedPix(null);
@@ -425,7 +303,6 @@ export function Chat() {
 		isRecording,
 		isSubmitting,
 		pendingAudio,
-		setDraft,
 	]);
 
 	const handleDismissDetectedPix = useCallback(() => {
@@ -435,20 +312,31 @@ export function Chat() {
 		setDetectedPix(null);
 	}, [detectedPix]);
 
+	const invertedMessages = useMemo(
+		() => [...messages].reverse(),
+		[messages],
+	);
+
+	const renderMessage = useCallback(
+		({ item }: ListRenderItemInfo<ChatUiMessage>) => (
+			<ChatMessage message={item} onRetry={handleRetryMessage} />
+		),
+		[handleRetryMessage],
+	);
+
 	const showInitialLoader = isLoadingHistory;
 	const showMessages = !isLoadingHistory;
-	const messagesVisible = isListPinned || isRefreshingHistory;
 
 	return (
 		<ChatAudioPlaybackProvider>
 			<Box backgroundColor="midnight" flex={1}>
 				<StatusBar style="light" />
 				<LinearGradientBox
-					colors={[theme.colors.primary, theme.colors.midnight]}
-					end={{ x: 0.5, y: 1 }}
-					locations={[0, 1]}
+					colors={LINEAR_GRADIENT_COLORS}
+					end={GRADIENT_END}
+					locations={GRADIENT_LOCATIONS}
 					pointerEvents="none"
-					start={{ x: 0.5, y: 0 }}
+					start={GRADIENT_START}
 					style={{
 						height: GRADIENT_HEIGHT + insets.top,
 						left: 0,
@@ -596,88 +484,73 @@ export function Chat() {
 						) : null}
 
 						{showMessages ? (
-							<ScrollView
-								alwaysBounceVertical
-								bounces
-								contentContainerStyle={{
-									flexGrow: 1,
-									justifyContent:
-										messages.length === 0 ? "center" : "flex-end",
-									paddingBottom: LIST_PADDING_BOTTOM,
-								}}
-								keyboardDismissMode="interactive"
-								keyboardShouldPersistTaps="always"
-								nestedScrollEnabled
-								maintainVisibleContentPosition={{
-									autoscrollToTopThreshold: 0,
-									minIndexForVisible: 0,
-								}}
-								onContentSizeChange={handleContentSizeChange}
-								onScroll={handleScroll}
-								ref={scrollRef}
-								refreshControl={
-									<RefreshControl
-										colors={[theme.colors.white]}
-										enabled={hasMoreHistory}
-										onRefresh={handleRefresh}
-										progressBackgroundColor={theme.colors.navy}
-										refreshing={isRefreshingHistory}
-										tintColor={theme.colors.white}
-									/>
-								}
-								scrollEventThrottle={16}
-								showsVerticalScrollIndicator={false}
-								style={{ flex: 1, opacity: messagesVisible ? 1 : 0 }}
-							>
-								<Box paddingTop="s12" style={{ flexGrow: 1 }}>
-									{messages.length === 0 ? (
-										<Box
-											alignItems="center"
-											flex={1}
-											justifyContent="center"
-											paddingHorizontal="s32"
-										>
-											<Box
-												alignItems="center"
-												backgroundColor="whiteSubtle"
-												borderRadius="s50"
-												height={theme.spacing.s56}
-												justifyContent="center"
-												marginBottom="s16"
-												width={theme.spacing.s56}
-											>
-												<Icon
-													color="whiteMuted"
-													icon="MessageCircle"
-													size={theme.spacing.s24}
-													strokeWidth={ICON_STROKE_WIDTH}
-												/>
-											</Box>
-											<Text
-												color="whiteMuted"
-												fontWeight="regular"
-												preset="body_14/20"
-												textAlign="center"
-											>
-												Comece digitando um gasto, como "Jantar por 60 reais ontem"
-											</Text>
-										</Box>
-									) : (
-										messages.map((message) => (
-											<ChatMessage
-												key={message.id}
-												message={message}
-												onRetry={handleRetryMessage}
-											/>
-										))
-									)}
-									{isSubmitting ? <ChatTypingBubble /> : null}
+							messages.length === 0 && !isSubmitting ? (
+								<Box
+									alignItems="center"
+									flex={1}
+									justifyContent="center"
+									paddingHorizontal="s32"
+								>
+									<Box
+										alignItems="center"
+										backgroundColor="whiteSubtle"
+										borderRadius="s50"
+										height={theme.spacing.s56}
+										justifyContent="center"
+										marginBottom="s16"
+										width={theme.spacing.s56}
+									>
+										<Icon
+											color="whiteMuted"
+											icon="MessageCircle"
+											size={theme.spacing.s24}
+											strokeWidth={ICON_STROKE_WIDTH}
+										/>
+									</Box>
+									<Text
+										color="whiteMuted"
+										fontWeight="regular"
+										preset="body_14/20"
+										textAlign="center"
+									>
+										Comece digitando um gasto, como "Jantar por 60 reais ontem"
+									</Text>
 								</Box>
-							</ScrollView>
+							) : (
+								<FlatList
+									ref={listRef}
+									contentContainerStyle={LIST_CONTENT_STYLE}
+									data={invertedMessages}
+									initialNumToRender={15}
+									inverted
+									keyboardDismissMode="interactive"
+									keyboardShouldPersistTaps="always"
+									keyExtractor={keyExtractor}
+									ListFooterComponent={
+										isRefreshingHistory ? (
+											<Box alignItems="center" paddingVertical="s12">
+												<ActivityIndicator color={theme.colors.white} />
+											</Box>
+										) : null
+									}
+									ListHeaderComponent={
+										isSubmitting ? <ChatTypingBubble /> : null
+									}
+									maxToRenderPerBatch={10}
+									onEndReached={handleLoadMoreHistory}
+									onEndReachedThreshold={0.25}
+									removeClippedSubviews={Platform.OS === "android"}
+									renderItem={renderMessage}
+									showsVerticalScrollIndicator={false}
+									style={{ flex: 1 }}
+									windowSize={9}
+								/>
+							)
 						) : null}
 
 						<Animated.View style={composerPaddingStyle}>
 							<ChatComposer
+								externalDraft={externalDraft}
 								focusTrigger={composerFocusTrigger}
 								isRecording={isRecording}
 								isSubmitting={isSubmitting}
@@ -685,18 +558,14 @@ export function Chat() {
 								maxDurationReached={maxDurationReached}
 								maxRecordingDurationMs={MAX_RECORDING_DURATION_MS}
 								onCancelRecording={handleCancelRecording}
-								onChangeText={setDraft}
 								onDiscardPendingAudio={discardPendingAudio}
-								onSelectSuggestion={setDraft}
 								onSend={handleSend}
 								onSendPendingAudio={handleSendPendingAudio}
 								onStartRecording={handleStartRecording}
 								onStopAndSendRecording={handleStopAndSendRecording}
 								onStopRecording={handleStopRecording}
 								pendingAudio={pendingAudio}
-								recordingDurationMs={recordingDurationMs}
 								suggestions={suggestions}
-								value={draft}
 							/>
 						</Animated.View>
 					</KeyboardAvoidingBox>
@@ -748,4 +617,4 @@ export function Chat() {
 			</Box>
 		</ChatAudioPlaybackProvider>
 	);
-}
+});

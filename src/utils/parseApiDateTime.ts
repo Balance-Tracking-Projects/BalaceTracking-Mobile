@@ -64,6 +64,15 @@ export function formatApiDate(value?: string | null): string {
 	return NUMERIC_DATE_FORMATTER.format(date);
 }
 
+export function formatApiDateTime(value?: string | null): string | undefined {
+	const date = parseApiDateTime(value);
+	if (!date) {
+		return undefined;
+	}
+
+	return `${NUMERIC_DATE_FORMATTER.format(date)} às ${CLOCK_TIME_FORMATTER.format(date)}`;
+}
+
 /** Serializa Date local no formato aceito pelo PATCH (LocalDateTime sem Z). */
 export function toApiLocalDateTime(date: Date): string {
 	const pad = (n: number) => String(n).padStart(2, "0");

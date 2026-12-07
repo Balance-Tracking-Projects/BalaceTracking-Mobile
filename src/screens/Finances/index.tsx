@@ -1,20 +1,12 @@
-import DateTimePicker, {
-  type DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import {
   ActivityIndicator,
   Alert,
-  Keyboard,
-  Modal,
-  Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  TextInput,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -30,11 +22,11 @@ import { useFinances } from "@hooks/useFinances";
 import type { TAppStackNavigationProp } from "@routes/types";
 import { tabPageStore } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
-import {
-  currencyDigitsToNumber,
-  extractCurrencyDigits,
-  formatCurrencyFromDigits,
-} from "@utils/currencyInput";
+
+import { EditFinancialModal } from "./components/EditFinancialModal";
+import { GoalFormModal, type GoalFormTarget } from "./components/GoalFormModal";
+import { MonthClosingModal } from "./components/MonthClosingModal";
+import { SavedAmountModal } from "./components/SavedAmountModal";
 
 const ICON_STROKE = 2;
 const MONTH_SHORT = [
@@ -55,15 +47,6 @@ const MONTH_SHORT = [
 type FinancesProps = {
   /** Quando true (tab), omite botão voltar. */
   embedded?: boolean;
-};
-
-type GoalFormState = {
-  mode: "create" | "edit";
-  id?: string;
-  title: string;
-  targetDigits: string;
-  savedDigits: string;
-  targetDate: string;
 };
 
 function statusLabel(status: GoalStatus): string {
@@ -133,23 +116,6 @@ function formatProjectionCountSummary(
     parts.push(`${expensesCount} conta${expensesCount === 1 ? "" : "s"}`);
   }
   return parts.join(" · ");
-}
-
-function parseIsoDateToLocalDate(iso?: string): Date {
-  if (iso) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
-    if (match) {
-      return new Date(
-        Number(match[1]),
-        Number(match[2]) - 1,
-        Number(match[3]),
-        12,
-        0,
-        0,
-      );
-    }
-  }
-  return new Date();
 }
 
 function dateToIsoDate(date: Date): string {
@@ -602,7 +568,9 @@ const ProjectionMonthCard = memo(function ProjectionMonthCard({
   );
 });
 
-export function Finances({ embedded = false }: FinancesProps) {
+export const Finances = memo(function Finances({
+  embedded = false,
+}: FinancesProps) {
   const navigation = useNavigation<TAppStackNavigationProp>();
   const insets = useSafeAreaInsets();
   const {
@@ -621,21 +589,16 @@ export function Finances({ embedded = false }: FinancesProps) {
     hasEstimatedVariableExpenses,
     estimatedBalance,
     editingField,
-    draftDisplay,
     openEdit,
     closeEdit,
-    setDraft,
-    applyEstimatedBalance,
     saveEdit,
     showMonthClosingNotification,
     isMonthClosingModalOpen,
     isLoadingMonthClosing,
     monthClosingData,
-    monthClosingDraftDisplay,
     monthClosingError,
     openMonthClosing,
     closeMonthClosing,
-    setMonthClosingDraft,
     confirmMonthClosing,
     createGoal,
     updateGoal,
@@ -645,13 +608,11 @@ export function Finances({ embedded = false }: FinancesProps) {
     formatCompactCurrency,
   } = useFinances();
 
-  const [goalForm, setGoalForm] = useState<GoalFormState | null>(null);
-  const [isGoalDatePickerOpen, setIsGoalDatePickerOpen] = useState(false);
+  const [goalForm, setGoalForm] = useState<GoalFormTarget | null>(null);
   const [expandedProjectionKeys, setExpandedProjectionKeys] = useState<
     Record<string, boolean>
   >({});
   const [savedOnlyGoal, setSavedOnlyGoal] = useState<CustomerGoal | null>(null);
-  const [savedDigits, setSavedDigits] = useState("");
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
 
@@ -661,14 +622,13 @@ export function Finances({ embedded = false }: FinancesProps) {
         state.activePage === "financas" &&
         previous.activePage !== "financas"
       ) {
-        void reloadRef.current({ background: true });
+        void reloadRef.current({ background: true, minStaleMs: 30_000 });
       }
     });
     return unsubscribe;
   }, []);
 
   const openCreateGoal = useCallback(() => {
-    setIsGoalDatePickerOpen(false);
     setGoalForm({
       mode: "create",
       title: "",
@@ -679,7 +639,6 @@ export function Finances({ embedded = false }: FinancesProps) {
   }, []);
 
   const openEditGoal = useCallback((goal: CustomerGoal) => {
-    setIsGoalDatePickerOpen(false);
     setGoalForm({
       mode: "edit",
       id: goal.id,
@@ -694,36 +653,8 @@ export function Finances({ embedded = false }: FinancesProps) {
     if (isSaving) {
       return;
     }
-    setIsGoalDatePickerOpen(false);
     setGoalForm(null);
   }, [isSaving]);
-
-  const handleGoalDateAndroidChange = useCallback(
-    (event: DateTimePickerEvent, date?: Date) => {
-      setIsGoalDatePickerOpen(false);
-      if (event.type === "dismissed" || !date) {
-        return;
-      }
-      const nextDate = dateToIsoDate(date);
-      setGoalForm((current) =>
-        current ? { ...current, targetDate: nextDate } : current,
-      );
-    },
-    [],
-  );
-
-  const handleGoalDateIosChange = useCallback(
-    (_event: DateTimePickerEvent, date?: Date) => {
-      if (!date) {
-        return;
-      }
-      const nextDate = dateToIsoDate(date);
-      setGoalForm((current) =>
-        current ? { ...current, targetDate: nextDate } : current,
-      );
-    },
-    [],
-  );
 
   const toggleProjectionMonth = useCallback((monthKey: string) => {
     setExpandedProjectionKeys((current) => ({
@@ -731,49 +662,6 @@ export function Finances({ embedded = false }: FinancesProps) {
       [monthKey]: !current[monthKey],
     }));
   }, []);
-
-  const submitGoalForm = useCallback(async () => {
-    if (!goalForm) {
-      return;
-    }
-    const title = goalForm.title.trim();
-    const targetAmount = currencyDigitsToNumber(goalForm.targetDigits);
-    const savedAmount = currencyDigitsToNumber(goalForm.savedDigits);
-    if (!title) {
-      Alert.alert("Meta", "Informe o título.");
-      return;
-    }
-    if (targetAmount < 0.01) {
-      Alert.alert("Meta", "Informe um valor alvo válido.");
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(goalForm.targetDate)) {
-      Alert.alert("Meta", "Selecione uma data alvo válida.");
-      return;
-    }
-
-    try {
-      if (goalForm.mode === "create") {
-        await createGoal({
-          title,
-          targetAmount,
-          savedAmount: savedAmount > 0 ? savedAmount : undefined,
-          targetDate: goalForm.targetDate,
-        });
-      } else if (goalForm.id) {
-        await updateGoal(goalForm.id, {
-          title,
-          targetAmount,
-          savedAmount,
-          targetDate: goalForm.targetDate,
-        });
-      }
-      setIsGoalDatePickerOpen(false);
-      setGoalForm(null);
-    } catch {
-      /* erro já no hook */
-    }
-  }, [createGoal, goalForm, updateGoal]);
 
   const confirmDeleteGoal = useCallback(
     (goal: CustomerGoal) => {
@@ -793,49 +681,14 @@ export function Finances({ embedded = false }: FinancesProps) {
 
   const openSavedAmount = useCallback((goal: CustomerGoal) => {
     setSavedOnlyGoal(goal);
-    setSavedDigits(String(Math.round(goal.savedAmount * 100)));
   }, []);
 
-  const submitSavedAmount = useCallback(async () => {
-    if (!savedOnlyGoal) {
+  const closeSavedAmount = useCallback(() => {
+    if (isSaving) {
       return;
     }
-    const next = currencyDigitsToNumber(savedDigits);
-    if (next < 0) {
-      Alert.alert("Valor inválido", "Informe um valor válido.");
-      return;
-    }
-    try {
-      await updateGoal(savedOnlyGoal.id, { savedAmount: next });
-      setSavedOnlyGoal(null);
-      setSavedDigits("");
-    } catch {
-      /* erro já no hook */
-    }
-  }, [savedDigits, savedOnlyGoal, updateGoal]);
-
-  const goalFormTargetDisplay = useMemo(
-    () =>
-      goalForm?.targetDigits
-        ? formatCurrencyFromDigits(goalForm.targetDigits)
-        : "",
-    [goalForm?.targetDigits],
-  );
-  const goalFormSavedDisplay = useMemo(
-    () =>
-      goalForm?.savedDigits
-        ? formatCurrencyFromDigits(goalForm.savedDigits)
-        : "",
-    [goalForm?.savedDigits],
-  );
-  const savedOnlyDisplay = useMemo(
-    () => (savedDigits ? formatCurrencyFromDigits(savedDigits) : ""),
-    [savedDigits],
-  );
-  const goalFormDateValue = useMemo(
-    () => parseIsoDateToLocalDate(goalForm?.targetDate),
-    [goalForm?.targetDate],
-  );
+    setSavedOnlyGoal(null);
+  }, [isSaving]);
 
   return (
     <Box backgroundColor="primary" flex={1} style={{ paddingTop: insets.top }}>
@@ -1250,652 +1103,56 @@ export function Finances({ embedded = false }: FinancesProps) {
         )}
       </Box>
 
-      {/* Edit balance / salary */}
-      <Modal
-        animationType="fade"
-        onRequestClose={closeEdit}
-        transparent
-        visible={Boolean(editingField)}
-      >
-        <Pressable onPress={closeEdit} style={styles.overlay}>
-          <Pressable onPress={() => undefined} style={styles.sheet}>
-            <Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
-              {editingField === "salary"
-                ? "Salário líquido"
-                : "Saldo disponível"}
-            </Text>
-            <TextInput
-              autoFocus
-              keyboardType="number-pad"
-              onChangeText={setDraft}
-              placeholder="R$ 0,00"
-              placeholderTextColor={theme.colors.textSecondary}
-              style={styles.input}
-              value={draftDisplay}
-            />
-            {editingField === "balance" && estimatedBalance > 0 ? (
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="surfaceMuted"
-                borderRadius="s14"
-                flexDirection="row"
-                justifyContent="space-between"
-                onPress={applyEstimatedBalance}
-                paddingHorizontal="s14"
-                paddingVertical="s10"
-                style={{
-                  borderColor: theme.colors.border,
-                  borderWidth: 1,
-                }}
-              >
-                <Text color="primary" fontWeight="semibold" preset="body_12/14">
-                  Definir valor estimado
-                </Text>
-                <Text
-                  color="textSecondary"
-                  fontWeight="medium"
-                  preset="body_12/14"
-                >
-                  {formatCurrency(estimatedBalance)}
-                </Text>
-              </TouchableOpacityBox>
-            ) : null}
-            <Box flexDirection="row" gap="s12" marginTop="s16">
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="surfaceMuted"
-                borderRadius="s16"
-                flex={1}
-                onPress={closeEdit}
-                paddingVertical="s14"
-              >
-                <Text
-                  color="textPrimary"
-                  fontWeight="semibold"
-                  preset="body_14/20"
-                >
-                  Cancelar
-                </Text>
-              </TouchableOpacityBox>
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="success"
-                borderRadius="s16"
-                disabled={isSaving}
-                flex={1}
-                onPress={() => {
-                  void saveEdit();
-                }}
-                paddingVertical="s14"
-                style={{ opacity: isSaving ? 0.6 : 1 }}
-              >
-                <Text color="white" fontWeight="semibold" preset="body_14/20">
-                  {isSaving ? "Salvando..." : "Salvar"}
-                </Text>
-              </TouchableOpacityBox>
-            </Box>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      {/* Month closing balance confirmation */}
-      <Modal
-        animationType="fade"
-        onRequestClose={closeMonthClosing}
-        transparent
-        visible={isMonthClosingModalOpen}
-      >
-        <Pressable onPress={closeMonthClosing} style={styles.overlay}>
-          <Pressable onPress={() => undefined} style={styles.sheet}>
-            <Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
-              Fechamento de mês
-            </Text>
-            <Text
-              color="textSecondary"
-              fontWeight="regular"
-              preset="body_12/14"
-            >
-              {monthClosingData?.referenceMonth
-                ? `Resumo de ${formatReferenceMonth(monthClosingData.referenceMonth)}`
-                : "Confira e atualize seu saldo para o novo mês"}
-            </Text>
-
-            {isLoadingMonthClosing ? (
-              <Box alignItems="center" gap="s12" paddingVertical="s24">
-                <ActivityIndicator color={theme.colors.primary} />
-                <Text
-                  color="textSecondary"
-                  fontWeight="regular"
-                  preset="body_12/14"
-                >
-                  Calculando saldo do mês anterior...
-                </Text>
-              </Box>
-            ) : (
-              <>
-                {monthClosingData ? (
-                  <Box
-                    backgroundColor="surfaceMuted"
-                    borderRadius="s16"
-                    gap="s6"
-                    padding="s12"
-                  >
-                    <Box
-                      alignItems="center"
-                      flexDirection="row"
-                      justifyContent="space-between"
-                    >
-                      <Text
-                        color="textSecondary"
-                        fontWeight="regular"
-                        preset="body_12/14"
-                      >
-                        Saldo anterior
-                      </Text>
-                      <Text
-                        color="textPrimary"
-                        fontWeight="medium"
-                        preset="body_12/14"
-                      >
-                        {formatCurrency(monthClosingData.currentBalance)}
-                      </Text>
-                    </Box>
-
-                    {monthClosingData.salary > 0 ? (
-                      <Box
-                        alignItems="center"
-                        flexDirection="row"
-                        justifyContent="space-between"
-                      >
-                        <Text
-                          color="textSecondary"
-                          fontWeight="regular"
-                          preset="body_12/14"
-                        >
-                          Salário
-                        </Text>
-                        <Text
-                          color="success"
-                          fontWeight="medium"
-                          preset="body_12/14"
-                        >
-                          +{formatCurrency(monthClosingData.salary)}
-                        </Text>
-                      </Box>
-                    ) : null}
-
-                    {monthClosingData.totalIncome > 0 ? (
-                      <Box
-                        alignItems="center"
-                        flexDirection="row"
-                        justifyContent="space-between"
-                      >
-                        <Text
-                          color="textSecondary"
-                          fontWeight="regular"
-                          preset="body_12/14"
-                        >
-                          Outras entradas
-                        </Text>
-                        <Text
-                          color="success"
-                          fontWeight="medium"
-                          preset="body_12/14"
-                        >
-                          +{formatCurrency(monthClosingData.totalIncome)}
-                        </Text>
-                      </Box>
-                    ) : null}
-
-                    {monthClosingData.totalExpense > 0 ? (
-                      <Box
-                        alignItems="center"
-                        flexDirection="row"
-                        justifyContent="space-between"
-                      >
-                        <Text
-                          color="textSecondary"
-                          fontWeight="regular"
-                          preset="body_12/14"
-                        >
-                          Despesas
-                        </Text>
-                        <Text
-                          color="error"
-                          fontWeight="medium"
-                          preset="body_12/14"
-                        >
-                          −{formatCurrency(monthClosingData.totalExpense)}
-                        </Text>
-                      </Box>
-                    ) : null}
-
-                    <Box
-                      style={{
-                        backgroundColor: theme.colors.border,
-                        height: 1,
-                        marginVertical: theme.spacing.s2,
-                      }}
-                    />
-
-                    <Box
-                      alignItems="center"
-                      flexDirection="row"
-                      justifyContent="space-between"
-                    >
-                      <Text
-                        color="textPrimary"
-                        fontWeight="semibold"
-                        preset="body_12/14"
-                      >
-                        Saldo calculado
-                      </Text>
-                      <Text
-                        color={
-                          monthClosingData.closingBalance < 0
-                            ? "error"
-                            : "textPrimary"
-                        }
-                        fontWeight="bold"
-                        preset="body_14/20"
-                      >
-                        {formatCurrency(monthClosingData.closingBalance)}
-                      </Text>
-                    </Box>
-                  </Box>
-                ) : null}
-
-                {monthClosingError ? (
-                  <Box gap="s8">
-                    <Text
-                      color="error"
-                      fontWeight="medium"
-                      preset="body_12/14"
-                    >
-                      {monthClosingError}
-                    </Text>
-                    {!monthClosingData ? (
-                      <TouchableOpacityBox
-                        accessibilityRole="button"
-                        alignSelf="flex-start"
-                        onPress={() => {
-                          void openMonthClosing();
-                        }}
-                      >
-                        <Text
-                          color="primary"
-                          fontWeight="semibold"
-                          preset="body_12/14"
-                        >
-                          Tentar novamente
-                        </Text>
-                      </TouchableOpacityBox>
-                    ) : null}
-                  </Box>
-                ) : null}
-
-                <Text
-                  color="textSecondary"
-                  fontWeight="medium"
-                  preset="body_12/14"
-                >
-                  Novo saldo disponível
-                </Text>
-                <TextInput
-                  keyboardType="number-pad"
-                  onChangeText={setMonthClosingDraft}
-                  placeholder="R$ 0,00"
-                  placeholderTextColor={theme.colors.textSecondary}
-                  style={styles.input}
-                  value={monthClosingDraftDisplay}
-                />
-                {monthClosingData && monthClosingData.closingBalance < 0 ? (
-                  <Text
-                    color="error"
-                    fontWeight="regular"
-                    preset="body_12/14"
-                  >
-                    O saldo calculado ficou negativo (
-                    {formatCurrency(monthClosingData.closingBalance)}). Informe
-                    o valor desejado para o novo saldo.
-                  </Text>
-                ) : null}
-              </>
-            )}
-
-            <Box flexDirection="row" gap="s12" marginTop="s16">
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="surfaceMuted"
-                borderRadius="s16"
-                flex={1}
-                onPress={closeMonthClosing}
-                paddingVertical="s14"
-              >
-                <Text
-                  color="textPrimary"
-                  fontWeight="semibold"
-                  preset="body_14/20"
-                >
-                  Cancelar
-                </Text>
-              </TouchableOpacityBox>
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="success"
-                borderRadius="s16"
-                disabled={isSaving || isLoadingMonthClosing}
-                flex={1}
-                onPress={() => {
-                  void confirmMonthClosing();
-                }}
-                paddingVertical="s14"
-                style={{
-                  opacity: isSaving || isLoadingMonthClosing ? 0.6 : 1,
-                }}
-              >
-                <Text color="white" fontWeight="semibold" preset="body_14/20">
-                  {isSaving ? "Salvando..." : "Confirmar"}
-                </Text>
-              </TouchableOpacityBox>
-            </Box>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      {/* Goal create / edit */}
-      <Modal
-        animationType="fade"
-        onRequestClose={closeGoalForm}
-        transparent
-        visible={Boolean(goalForm)}
-      >
-        <Pressable onPress={closeGoalForm} style={styles.overlay}>
-          <Pressable
-            onPress={() => undefined}
-            style={[styles.sheet, { maxHeight: "88%" }]}
-          >
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <Box gap="s12">
-                <Text
-                  color="textPrimary"
-                  fontWeight="bold"
-                  preset="headline_20/25"
-                >
-                  {goalForm?.mode === "edit" ? "Editar meta" : "Nova meta"}
-                </Text>
-                <Text
-                  color="textSecondary"
-                  fontWeight="medium"
-                  preset="body_12/14"
-                >
-                  Título
-                </Text>
-                <TextInput
-                  onChangeText={(title) =>
-                    setGoalForm((current) =>
-                      current ? { ...current, title } : current,
-                    )
-                  }
-                  placeholder="Ex.: Reserva de emergência"
-                  placeholderTextColor={theme.colors.textSecondary}
-                  style={styles.input}
-                  value={goalForm?.title ?? ""}
-                />
-                <Text
-                  color="textSecondary"
-                  fontWeight="medium"
-                  preset="body_12/14"
-                >
-                  Valor alvo
-                </Text>
-                <TextInput
-                  keyboardType="number-pad"
-                  onChangeText={(text) =>
-                    setGoalForm((current) =>
-                      current
-                        ? {
-                            ...current,
-                            targetDigits: extractCurrencyDigits(text),
-                          }
-                        : current,
-                    )
-                  }
-                  placeholder="R$ 0,00"
-                  placeholderTextColor={theme.colors.textSecondary}
-                  style={styles.input}
-                  value={goalFormTargetDisplay}
-                />
-                <Text
-                  color="textSecondary"
-                  fontWeight="medium"
-                  preset="body_12/14"
-                >
-                  Já guardado (opcional)
-                </Text>
-                <TextInput
-                  keyboardType="number-pad"
-                  onChangeText={(text) =>
-                    setGoalForm((current) =>
-                      current
-                        ? {
-                            ...current,
-                            savedDigits: extractCurrencyDigits(text),
-                          }
-                        : current,
-                    )
-                  }
-                  placeholder="R$ 0,00"
-                  placeholderTextColor={theme.colors.textSecondary}
-                  style={styles.input}
-                  value={goalFormSavedDisplay}
-                />
-                <Text
-                  color="textSecondary"
-                  fontWeight="medium"
-                  preset="body_12/14"
-                >
-                  Data alvo
-                </Text>
-                <TouchableOpacityBox
-                  accessibilityLabel="Selecionar data alvo"
-                  accessibilityRole="button"
-                  alignItems="center"
-                  flexDirection="row"
-                  justifyContent="space-between"
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setIsGoalDatePickerOpen((current) =>
-                      Platform.OS === "ios" ? !current : true,
-                    );
-                  }}
-                  style={styles.input}
-                >
-                  <Text
-                    color="textPrimary"
-                    fontWeight="semibold"
-                    preset="body_14/20"
-                  >
-                    {goalForm?.targetDate
-                      ? formatGoalDate(goalForm.targetDate)
-                      : "Selecionar data"}
-                  </Text>
-                  <Icon
-                    color="textSecondary"
-                    icon="Calendar"
-                    size={18}
-                    strokeWidth={ICON_STROKE}
-                  />
-                </TouchableOpacityBox>
-                {Platform.OS === "ios" && isGoalDatePickerOpen ? (
-                  <DateTimePicker
-                    display="inline"
-                    locale="pt-BR"
-                    mode="date"
-                    onChange={handleGoalDateIosChange}
-                    themeVariant="light"
-                    value={goalFormDateValue}
-                  />
-                ) : null}
-                <Box flexDirection="row" gap="s12" marginTop="s16">
-                  <TouchableOpacityBox
-                    accessibilityRole="button"
-                    alignItems="center"
-                    backgroundColor="surfaceMuted"
-                    borderRadius="s16"
-                    flex={1}
-                    onPress={closeGoalForm}
-                    paddingVertical="s14"
-                  >
-                    <Text
-                      color="textPrimary"
-                      fontWeight="semibold"
-                      preset="body_14/20"
-                    >
-                      Cancelar
-                    </Text>
-                  </TouchableOpacityBox>
-                  <TouchableOpacityBox
-                    accessibilityRole="button"
-                    alignItems="center"
-                    backgroundColor="success"
-                    borderRadius="s16"
-                    disabled={isSaving}
-                    flex={1}
-                    onPress={() => {
-                      void submitGoalForm();
-                    }}
-                    paddingVertical="s14"
-                    style={{ opacity: isSaving ? 0.6 : 1 }}
-                  >
-                    <Text color="white" fontWeight="semibold" preset="body_14/20">
-                      {isSaving ? "Salvando..." : "Salvar"}
-                    </Text>
-                  </TouchableOpacityBox>
-                </Box>
-              </Box>
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      {Platform.OS === "android" && isGoalDatePickerOpen ? (
-        <DateTimePicker
-          display="calendar"
-          mode="date"
-          onChange={handleGoalDateAndroidChange}
-          value={goalFormDateValue}
+      {editingField ? (
+        <EditFinancialModal
+          estimatedBalance={estimatedBalance}
+          field={editingField}
+          formatCurrency={formatCurrency}
+          initialAmount={
+            editingField === "salary" ? summary.salary : summary.balance
+          }
+          isSaving={isSaving}
+          onClose={closeEdit}
+          onSave={saveEdit}
         />
       ) : null}
 
-      {/* Quick update savedAmount */}
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setSavedOnlyGoal(null)}
-        transparent
-        visible={Boolean(savedOnlyGoal)}
-      >
-        <Pressable
-          onPress={() => setSavedOnlyGoal(null)}
-          style={styles.overlay}
-        >
-          <Pressable onPress={() => undefined} style={styles.sheet}>
-            <Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
-              Valor guardado
-            </Text>
-            <Text
-              color="textSecondary"
-              fontWeight="regular"
-              preset="body_12/14"
-            >
-              {savedOnlyGoal?.title}
-            </Text>
-            <TextInput
-              autoFocus
-              keyboardType="number-pad"
-              onChangeText={(text) =>
-                setSavedDigits(extractCurrencyDigits(text))
-              }
-              placeholder="R$ 0,00"
-              placeholderTextColor={theme.colors.textSecondary}
-              style={styles.input}
-              value={savedOnlyDisplay}
-            />
-            <Box flexDirection="row" gap="s12" marginTop="s16">
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="surfaceMuted"
-                borderRadius="s16"
-                flex={1}
-                onPress={() => setSavedOnlyGoal(null)}
-                paddingVertical="s14"
-              >
-                <Text
-                  color="textPrimary"
-                  fontWeight="semibold"
-                  preset="body_14/20"
-                >
-                  Cancelar
-                </Text>
-              </TouchableOpacityBox>
-              <TouchableOpacityBox
-                accessibilityRole="button"
-                alignItems="center"
-                backgroundColor="success"
-                borderRadius="s16"
-                disabled={isSaving}
-                flex={1}
-                onPress={() => {
-                  void submitSavedAmount();
-                }}
-                paddingVertical="s14"
-                style={{ opacity: isSaving ? 0.6 : 1 }}
-              >
-                <Text color="white" fontWeight="semibold" preset="body_14/20">
-                  {isSaving ? "Salvando..." : "Salvar"}
-                </Text>
-              </TouchableOpacityBox>
-            </Box>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {isMonthClosingModalOpen ? (
+        <MonthClosingModal
+          data={monthClosingData}
+          errorMessage={monthClosingError}
+          fallbackBalance={summary.balance}
+          formatCurrency={formatCurrency}
+          formatReferenceMonth={formatReferenceMonth}
+          isLoading={isLoadingMonthClosing}
+          isSaving={isSaving}
+          onClose={closeMonthClosing}
+          onConfirm={confirmMonthClosing}
+          onRetry={() => {
+            void openMonthClosing();
+          }}
+        />
+      ) : null}
+
+      {goalForm ? (
+        <GoalFormModal
+          formatGoalDate={formatGoalDate}
+          initialForm={goalForm}
+          isSaving={isSaving}
+          onClose={closeGoalForm}
+          onCreateGoal={createGoal}
+          onUpdateGoal={updateGoal}
+        />
+      ) : null}
+
+      {savedOnlyGoal ? (
+        <SavedAmountModal
+          goal={savedOnlyGoal}
+          isSaving={isSaving}
+          onClose={closeSavedAmount}
+          onUpdateGoal={updateGoal}
+        />
+      ) : null}
     </Box>
   );
-}
-
-const styles = StyleSheet.create({
-  overlay: {
-    alignItems: "center",
-    backgroundColor: "rgba(9, 34, 56, 0.45)",
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: theme.spacing.s24,
-  },
-  sheet: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadii.s20,
-    gap: theme.spacing.s12,
-    padding: theme.spacing.s20,
-    width: "100%",
-  },
-  input: {
-    borderColor: theme.colors.border,
-    borderRadius: theme.borderRadii.s16,
-    borderWidth: 1,
-    color: theme.colors.textPrimary,
-    fontFamily: theme.fonts.semibold,
-    fontSize: 16,
-    marginTop: theme.spacing.s4,
-    paddingHorizontal: theme.spacing.s16,
-    paddingVertical: theme.spacing.s14,
-  },
 });

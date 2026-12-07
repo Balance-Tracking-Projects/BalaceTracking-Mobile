@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { ApiError } from "@domain/auth";
 import { useBiometricAuth } from "@hooks/useBiometricAuth";
 import { setAccessToken } from "@services/api";
 import { userService } from "@services/user.service";
@@ -17,7 +18,16 @@ import { resolvePostAuthRouteAsync } from "@utils/postAuthNavigation";
 
 const BIOMETRIC_DELAY_MS = 500;
 
-export function useLogin() {
+type UseLoginOptions = {
+	onUnauthorizedDevice?: (credentials: {
+		email: string;
+		password: string;
+	}) => void;
+};
+
+export function useLogin(options?: UseLoginOptions) {
+	const onUnauthorizedDeviceRef = useRef(options?.onUnauthorizedDevice);
+	onUnauthorizedDeviceRef.current = options?.onUnauthorizedDevice;
 	const email = loginStore((state) => state.email);
 	const password = loginStore((state) => state.password);
 	const isSubmitting = loginStore((state) => state.isSubmitting);
@@ -51,8 +61,7 @@ export function useLogin() {
 	const showLoginForm =
 		isBiometricReady && (!isBiometricEnabled || preferPasswordForm);
 
-	const canSubmit =
-		isValidEmail(email) && password.length > 0 && !isSubmitting;
+	const canSubmit = isValidEmail(email) && password.length > 0 && !isSubmitting;
 
 	useEffect(() => {
 		if (!skipBiometricPrompt) {
@@ -141,6 +150,21 @@ export function useLogin() {
 					await clearBiometricData();
 				}
 
+				if (error instanceof ApiError && error.status === 403) {
+					const trimmedEmail = loginEmail.trim();
+					if (source === "biometric") {
+						setEmail(trimmedEmail);
+						setPreferPasswordForm(true);
+					}
+
+					setErrorMessage("");
+					onUnauthorizedDeviceRef.current?.({
+						email: trimmedEmail,
+						password: loginPassword,
+					});
+					return;
+				}
+
 				const message =
 					error instanceof Error
 						? error.message
@@ -153,6 +177,7 @@ export function useLogin() {
 		[
 			clearBiometricData,
 			resetLogin,
+			setEmail,
 			setErrorMessage,
 			setIsSubmitting,
 		],

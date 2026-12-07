@@ -2,7 +2,7 @@
   "expo": {
     "name": "Balancio",
     "slug": "balance-tracking",
-    "version": "1.3.3",
+    "version": "1.3.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -24,7 +24,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "package": "com.balance.tracking.app",
-      "versionCode": 30,
+      "versionCode": 33,
       "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false
     },
@@ -41,6 +41,10 @@
       [
         "expo-build-properties",
         {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          },
           "ios": {
             "useFrameworks": "static",
             "enableSceneSupport": true

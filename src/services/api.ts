@@ -52,16 +52,24 @@ export function setAccessToken(accessToken: string | null) {
 	delete apiConfig.defaults.headers.common.Authorization;
 }
 
-function isAuthEndpoint(url?: string): boolean {
+function isPublicAuthEndpoint(config?: InternalAxiosRequestConfig): boolean {
+	const url = config?.url;
 	if (!url) {
 		return false;
 	}
 
-	return (
+	if (
 		url.includes("/auth/login") ||
 		url.includes("/auth/register") ||
 		url.includes("/auth/password-reset")
-	);
+	) {
+		return true;
+	}
+
+	const method = (config?.method ?? "").toLowerCase();
+	const normalizedPath = url.split("?")[0].replace(/\/+$/, "");
+
+	return method === "post" && normalizedPath.endsWith("/customer/device");
 }
 
 function requestUrl(error: AxiosError): string {
@@ -119,7 +127,10 @@ apiConfig.interceptors.response.use(
 		const apiMessage = getBackendErrorMessage(error, "");
 		const url = requestUrl(error);
 
-		if (!isAuthEndpoint(url) && handleHttpError({ status, message: apiMessage })) {
+		if (
+			!isPublicAuthEndpoint(error.config) &&
+			handleHttpError({ status, message: apiMessage })
+		) {
 			applySessionExpiredErrorMessage(
 				error,
 				apiMessage.length > 0 ? apiMessage : undefined,

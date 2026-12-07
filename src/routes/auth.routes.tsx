@@ -4,6 +4,7 @@ import { CreateAccount } from "@screens/CreateAccount";
 import { DeveloperOptions } from "@screens/DeveloperOptions";
 import { ForgotPassword } from "@screens/ForgotPassword";
 import { Login } from "@screens/Login";
+import { UnauthorizedDevice } from "@screens/UnauthorizedDevice";
 
 import type { TAuthProps } from "./types";
 
@@ -28,6 +29,11 @@ export function AuthRoutes() {
 			<Screen
 				name="developerOptions"
 				component={DeveloperOptions}
+				options={{ gestureEnabled: true }}
+			/>
+			<Screen
+				name="unauthorizedDevice"
+				component={UnauthorizedDevice}
 				options={{ gestureEnabled: true }}
 			/>
 		</Navigator>

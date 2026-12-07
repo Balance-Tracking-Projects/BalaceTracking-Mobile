@@ -1,6 +1,7 @@
-import { memo, useEffect } from "react";
-import { useWindowDimensions } from "react-native";
+import { memo, useCallback, useEffect } from "react";
+import { Dimensions } from "react-native";
 import Animated, {
+	cancelAnimation,
 	Easing,
 	useAnimatedStyle,
 	useSharedValue,
@@ -25,6 +26,9 @@ import {
 } from "@utils/parseApiDateTime";
 
 const BUBBLE_WIDTH_RATIO = 0.78;
+const BUBBLE_WIDTH = Math.round(
+	Dimensions.get("window").width * BUBBLE_WIDTH_RATIO,
+);
 const CATEGORY_ICON_SIZE = theme.spacing.s40;
 const CATEGORY_GLYPH_SIZE = theme.spacing.s18;
 const ICON_STROKE_WIDTH = 2;
@@ -86,25 +90,97 @@ function categoryIcon(category?: string): IconName {
 	}
 }
 
-export const ChatCostCard = memo(function ChatCostCard({
-	cost,
-	animateEntrance = false,
-}: ChatCostCardProps) {
-	const { width: windowWidth } = useWindowDimensions();
-	const bubbleWidth = Math.round(windowWidth * BUBBLE_WIDTH_RATIO);
+function ChatCostCardContent({ cost }: { cost: CostRecord }) {
 	const spentDateLabel = formatSpentDate(cost.date);
 	const amountLabel = formatCurrency(cost.price);
 	const iconName = categoryIcon(cost.category);
 
-	const opacity = useSharedValue(animateEntrance ? 0 : 1);
-	const translateY = useSharedValue(animateEntrance ? 18 : 0);
-	const scale = useSharedValue(animateEntrance ? 0.92 : 1);
+	const handlePress = useCallback(() => {
+		const entryId = cost.id?.trim();
+		if (entryId) {
+			entryHighlightStore.getState().requestHighlight({
+				entryId,
+			});
+		}
+		// Mesmo fluxo do botão "Ver gasto" (ContaForm): destaca o lançamento.
+		tabPageStore.getState().requestPage("gastos");
+	}, [cost.id]);
+
+	return (
+		<TouchableOpacityBox
+			accessibilityRole="button"
+			activeOpacity={0.9}
+			alignSelf="flex-start"
+			backgroundColor="navy"
+			borderRadius="s20"
+			maxWidth="90%"
+			onPress={handlePress}
+			overflow="hidden"
+			paddingHorizontal="s16"
+			paddingVertical="s16"
+			style={{
+				borderColor: "rgba(255, 255, 255, 0.12)",
+				borderWidth: 1,
+				width: BUBBLE_WIDTH,
+			}}
+		>
+			<Box gap="s4">
+				<Text color="white" fontWeight="bold" preset="headline_24/32">
+					{cost.name}
+				</Text>
+				<Text color="white" fontWeight="bold" preset="headline_24/32">
+					{amountLabel}
+				</Text>
+			</Box>
+
+			<Box
+				backgroundColor="whiteSubtle"
+				height={1}
+				marginVertical="s14"
+				opacity={0.45}
+				width="100%"
+			/>
+
+			<Box alignItems="center" flexDirection="row" gap="s12">
+				<Box
+					alignItems="center"
+					backgroundColor="surfaceMuted"
+					borderRadius="s50"
+					height={CATEGORY_ICON_SIZE}
+					justifyContent="center"
+					width={CATEGORY_ICON_SIZE}
+				>
+					<Icon
+						color="midnight"
+						icon={iconName}
+						size={CATEGORY_GLYPH_SIZE}
+						strokeWidth={ICON_STROKE_WIDTH}
+					/>
+				</Box>
+
+				<Box flex={1} gap="s2">
+					{cost.category ? (
+						<Text color="white" fontWeight="semibold" preset="body_14/20">
+							{cost.category}
+						</Text>
+					) : null}
+					{spentDateLabel ? (
+						<Text color="neutral__06" fontWeight="regular" preset="body_12/14">
+							{spentDateLabel}
+						</Text>
+					) : null}
+				</Box>
+			</Box>
+		</TouchableOpacityBox>
+	);
+}
+
+function AnimatedChatCostCard({ cost }: { cost: CostRecord }) {
+	const opacity = useSharedValue(0);
+	const translateY = useSharedValue(18);
+	const scale = useSharedValue(0.92);
 
 	useEffect(() => {
-		if (!animateEntrance) {
-			return;
-		}
-
 		opacity.value = withTiming(1, {
 			duration: 220,
 			easing: Easing.out(Easing.cubic),
@@ -119,7 +195,13 @@ export const ChatCostCard = memo(function ChatCostCard({
 			stiffness: 260,
 			mass: 0.75,
 		});
-	}, [animateEntrance, opacity, scale, translateY]);
+
+		return () => {
+			cancelAnimation(opacity);
+			cancelAnimation(translateY);
+			cancelAnimation(scale);
+		};
+	}, [opacity, scale, translateY]);
 
 	const entranceStyle = useAnimatedStyle(() => ({
 		opacity: opacity.value,
@@ -129,84 +211,20 @@ export const ChatCostCard = memo(function ChatCostCard({
 		],
 	}));
 
-	const handlePress = () => {
-		const entryId = cost.id?.trim();
-		if (entryId) {
-			entryHighlightStore.getState().requestHighlight({
-				entryId,
-			});
-		}
-		// Mesmo fluxo do botão "Ver gasto" (ContaForm): destaca o lançamento.
-		tabPageStore.getState().requestPage("gastos");
-	};
-
 	return (
 		<Animated.View style={entranceStyle}>
-			<TouchableOpacityBox
-				accessibilityRole="button"
-				activeOpacity={0.9}
-				alignSelf="flex-start"
-				backgroundColor="navy"
-				borderRadius="s20"
-				maxWidth="90%"
-				onPress={handlePress}
-				overflow="hidden"
-				paddingHorizontal="s16"
-				paddingVertical="s16"
-				style={{
-					borderColor: "rgba(255, 255, 255, 0.12)",
-					borderWidth: 1,
-					width: bubbleWidth,
-				}}
-			>
-				<Box gap="s4">
-					<Text color="white" fontWeight="bold" preset="headline_24/32">
-						{cost.name}
-					</Text>
-					<Text color="white" fontWeight="bold" preset="headline_24/32">
-						{amountLabel}
-					</Text>
-				</Box>
-
-				<Box
-					backgroundColor="whiteSubtle"
-					height={1}
-					marginVertical="s14"
-					opacity={0.45}
-					width="100%"
-				/>
-
-				<Box alignItems="center" flexDirection="row" gap="s12">
-					<Box
-						alignItems="center"
-						backgroundColor="surfaceMuted"
-						borderRadius="s50"
-						height={CATEGORY_ICON_SIZE}
-						justifyContent="center"
-						width={CATEGORY_ICON_SIZE}
-					>
-						<Icon
-							color="midnight"
-							icon={iconName}
-							size={CATEGORY_GLYPH_SIZE}
-							strokeWidth={ICON_STROKE_WIDTH}
-						/>
-					</Box>
-
-					<Box flex={1} gap="s2">
-						{cost.category ? (
-							<Text color="white" fontWeight="semibold" preset="body_14/20">
-								{cost.category}
-							</Text>
-						) : null}
-						{spentDateLabel ? (
-							<Text color="neutral__06" fontWeight="regular" preset="body_12/14">
-								{spentDateLabel}
-							</Text>
-						) : null}
-					</Box>
-				</Box>
-			</TouchableOpacityBox>
+			<ChatCostCardContent cost={cost} />
 		</Animated.View>
 	);
+}
+
+export const ChatCostCard = memo(function ChatCostCard({
+	cost,
+	animateEntrance = false,
+}: ChatCostCardProps) {
+	if (animateEntrance) {
+		return <AnimatedChatCostCard cost={cost} />;
+	}
+
+	return <ChatCostCardContent cost={cost} />;
 });

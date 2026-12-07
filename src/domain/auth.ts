@@ -81,6 +81,46 @@ export type CustomerBudget = {
 
 export type SaveBudgetInput = CustomerBudget;
 
+export interface ApiResponse<T> {
+	status: string;
+	code: number;
+	message?: string;
+	error?: string;
+	content?: T;
+}
+
+export interface CreateCustomerDeviceRequest {
+	email: string;
+	password: string;
+	deviceId: string;
+}
+
+export interface CustomerDeviceRequestResponse {
+	id: string;
+	deviceId: string;
+	createdDate?: string;
+	expiresAt: string;
+}
+
+export interface CustomerDeviceResponse {
+	authorizedDeviceId: string | null;
+	pendingRequest: CustomerDeviceRequestResponse | null;
+}
+
+export interface ProcessCustomerDeviceRequest {
+	id: string;
+	accepted: boolean;
+}
+
+export type CreateCustomerDeviceResult = {
+	message: string;
+	request: CustomerDeviceRequestResponse;
+};
+
+export type ProcessCustomerDeviceResult = {
+	message: string;
+};
+
 export class ApiError extends Error {
 	readonly status: number;
 	readonly code?: string;

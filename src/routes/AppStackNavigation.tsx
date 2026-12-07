@@ -6,6 +6,7 @@ import { ChangePassword } from "@screens/ChangePassword";
 import { CreateCategory } from "@screens/CreateCategory";
 import { DefaultMonthlyBudget } from "@screens/DefaultMonthlyBudget";
 import { DeveloperOptions } from "@screens/DeveloperOptions";
+import { Devices } from "@screens/Devices";
 import { EnableBiometric } from "@screens/EnableBiometric";
 import { EntrySummary } from "@screens/EntrySummary";
 import { Finances } from "@screens/Finances";
@@ -43,6 +44,11 @@ export function AppStackNavigation() {
 			<Screen
 				name="profile"
 				component={Profile}
+				options={{ gestureEnabled: true }}
+			/>
+			<Screen
+				name="devices"
+				component={Devices}
 				options={{ gestureEnabled: true }}
 			/>
 			<Screen

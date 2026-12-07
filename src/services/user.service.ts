@@ -17,15 +17,21 @@ import {
 	ApiError,
 	type AuthTokens,
 	type ChangePasswordResult,
+	type CreateCustomerDeviceRequest,
+	type CreateCustomerDeviceResult,
 	type CreateFinancialData,
 	type Customer,
+	type CustomerBudget,
+	type CustomerDeviceRequestResponse,
+	type CustomerDeviceResponse,
 	type CustomerFinancial,
 	type FinancialData,
-	type CustomerBudget,
 	type FinancialResult,
 	type LoginCredentials,
 	type LoginResult,
 	type PasswordResetRequestResult,
+	type ProcessCustomerDeviceRequest,
+	type ProcessCustomerDeviceResult,
 	type RegisterCredentials,
 	type RegisterResult,
 	type SaveBudgetInput,
@@ -50,6 +56,8 @@ const CUSTOMER_FINANCIAL_PROJECTION_PATH = "/customer/financial/projection";
 const CUSTOMER_PREVIOUS_MONTH_BALANCE_PATH =
 	"/customer/financial/previous-month-balance";
 const CUSTOMER_BUDGET_PATH = "/customer/budget";
+const CUSTOMER_DEVICE_PATH = "/customer/device";
+const CUSTOMER_DEVICE_PROCESS_PATH = "/customer/device/process";
 const DEFAULT_TOKEN_TYPE = "Bearer";
 
 function asString(value: unknown): string | undefined {
@@ -654,6 +662,118 @@ export async function deleteBudget(
 	}
 }
 
+function parseCustomerDeviceRequest(
+	value: unknown,
+): CustomerDeviceRequestResponse | null {
+	if (!isRecord(value)) {
+		return null;
+	}
+
+	const id = asString(value.id);
+	const deviceId = asString(value.deviceId);
+	const expiresAt = asString(value.expiresAt);
+
+	if (!id || !deviceId || !expiresAt) {
+		return null;
+	}
+
+	return {
+		id,
+		deviceId,
+		createdDate: asString(value.createdDate),
+		expiresAt,
+	};
+}
+
+function parseCustomerDeviceResponse(
+	payload: unknown,
+): CustomerDeviceResponse {
+	const content = extractContent(payload);
+	const record = isRecord(content) ? content : {};
+
+	return {
+		authorizedDeviceId: asString(record.authorizedDeviceId) ?? null,
+		pendingRequest: parseCustomerDeviceRequest(record.pendingRequest),
+	};
+}
+
+/** POST /customer/device (pública) */
+export async function requestDeviceSwap(
+	input: CreateCustomerDeviceRequest,
+): Promise<CreateCustomerDeviceResult> {
+	try {
+		const response = await apiConfig.post<unknown>(
+			CUSTOMER_DEVICE_PATH,
+			{
+				email: input.email.trim(),
+				password: input.password,
+				deviceId: input.deviceId,
+			},
+			{
+				headers: {
+					Authorization: undefined,
+				},
+			},
+		);
+
+		const content = extractContent(response.data);
+		const parsed = parseCustomerDeviceRequest(content);
+
+		return {
+			message: getBackendMessage(
+				response.data,
+				"Solicitação de troca de dispositivo criada com sucesso.",
+			),
+			request: parsed ?? {
+				id: "",
+				deviceId: input.deviceId,
+				expiresAt: "",
+			},
+		};
+	} catch (error) {
+		recordServiceError("requestDeviceSwap", error);
+		throw toServiceError(error);
+	}
+}
+
+/** GET /customer/device */
+export async function getCustomerDevice(): Promise<CustomerDeviceResponse> {
+	try {
+		const response = await apiConfig.get<unknown>(CUSTOMER_DEVICE_PATH);
+		return parseCustomerDeviceResponse(response.data);
+	} catch (error) {
+		recordServiceError("getCustomerDevice", error);
+		throw toServiceError(error);
+	}
+}
+
+/** POST /customer/device/process */
+export async function processDeviceSwap(
+	input: ProcessCustomerDeviceRequest,
+): Promise<ProcessCustomerDeviceResult> {
+	try {
+		const response = await apiConfig.post<unknown>(
+			CUSTOMER_DEVICE_PROCESS_PATH,
+			{
+				id: input.id,
+				accepted: input.accepted,
+			},
+		);
+
+		return {
+			message: getBackendMessage(
+				response.data,
+				input.accepted
+					? "Dispositivo autorizado atualizado com sucesso."
+					: "Solicitação de troca de dispositivo recusada com sucesso.",
+			),
+		};
+	} catch (error) {
+		recordServiceError("processDeviceSwap", error);
+		throw toServiceError(error);
+	}
+}
+
 export const userService = {
 	register,
 	login,
@@ -669,4 +789,7 @@ export const userService = {
 	getBudget,
 	saveBudget,
 	deleteBudget,
+	requestDeviceSwap,
+	getCustomerDevice,
+	processDeviceSwap,
 };

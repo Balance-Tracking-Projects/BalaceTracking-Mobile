@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 
 import { tagService } from "@services/tag.service";
@@ -16,8 +16,11 @@ export function useTags() {
 	const isMutating = tagStore((state) => state.isMutating);
 	const errorMessage = tagStore((state) => state.errorMessage);
 
-	const customTags = splitCustomTags(tags);
-	const defaultTags = getVisibleDefaultTags(removedDefaultTags);
+	const customTags = useMemo(() => splitCustomTags(tags), [tags]);
+	const defaultTags = useMemo(
+		() => getVisibleDefaultTags(removedDefaultTags),
+		[removedDefaultTags],
+	);
 
 	const loadTags = useCallback(async () => {
 		tagStore.getState().setIsLoading(true);

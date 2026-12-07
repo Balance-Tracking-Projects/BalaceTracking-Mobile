@@ -1,5 +1,5 @@
 import { Box } from "@components/Box";
-import { SkeletonBlock } from "@components/SkeletonBlock";
+import { SkeletonBlock, SkeletonGroup } from "@components/SkeletonBlock";
 import { Text } from "@components/Text";
 import { theme } from "@theme/theme";
 
@@ -168,10 +168,12 @@ function EntriesSkeleton() {
 
 export function GastosSessionSkeleton() {
 	return (
-		<Box>
-			<TotalCardSkeleton />
-			<CategoryCardSkeleton />
-			<EntriesSkeleton />
-		</Box>
+		<SkeletonGroup>
+			<Box>
+				<TotalCardSkeleton />
+				<CategoryCardSkeleton />
+				<EntriesSkeleton />
+			</Box>
+		</SkeletonGroup>
 	);
 }

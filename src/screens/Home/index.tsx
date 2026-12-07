@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -5,7 +6,7 @@ import { Box } from "@components/Box";
 
 import { GastosSession } from "./components/GastosSession";
 
-export function Home() {
+export const Home = memo(function Home() {
 	const insets = useSafeAreaInsets();
 
 	return (
@@ -14,4 +15,4 @@ export function Home() {
 			<GastosSession />
 		</Box>
 	);
-}
+});

@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useNavigation } from "@react-navigation/native";
 import Swipeable, {
@@ -10,8 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Button } from "@components/Button";
 import { Icon } from "@components/Icon";
-import { KeyboardScreen } from "@components/KeyboardScreen";
-import { SkeletonBlock } from "@components/SkeletonBlock";
+import { SkeletonBlock, SkeletonGroup } from "@components/SkeletonBlock";
 import { Text } from "@components/Text";
 import { useTags } from "@hooks/useTags";
 import type { TAppStackNavigationProp } from "@routes/types";
@@ -37,59 +36,64 @@ function confirmDelete(tagName: string, onConfirm: () => void) {
 
 function TagsSkeleton() {
 	return (
-		<Box gap="s24">
-			<Box gap="s12">
-				<SkeletonBlock
-					borderRadius={theme.borderRadii.s8}
-					height={16}
-					width="45%"
-				/>
-				<SkeletonBlock
-					borderRadius={theme.borderRadii.s12}
-					height={ROW_MIN_HEIGHT}
-					width="100%"
-				/>
-				<SkeletonBlock
-					borderRadius={theme.borderRadii.s12}
-					height={ROW_MIN_HEIGHT}
-					width="100%"
-				/>
+		<SkeletonGroup>
+			<Box gap="s24">
+				<Box gap="s12">
+					<SkeletonBlock
+						borderRadius={theme.borderRadii.s8}
+						height={16}
+						width="45%"
+					/>
+					<SkeletonBlock
+						borderRadius={theme.borderRadii.s12}
+						height={ROW_MIN_HEIGHT}
+						width="100%"
+					/>
+					<SkeletonBlock
+						borderRadius={theme.borderRadii.s12}
+						height={ROW_MIN_HEIGHT}
+						width="100%"
+					/>
+				</Box>
+				<Box gap="s12">
+					<SkeletonBlock
+						borderRadius={theme.borderRadii.s8}
+						height={16}
+						width="30%"
+					/>
+					<SkeletonBlock
+						borderRadius={theme.borderRadii.s12}
+						height={ROW_MIN_HEIGHT}
+						width="100%"
+					/>
+					<SkeletonBlock
+						borderRadius={theme.borderRadii.s12}
+						height={ROW_MIN_HEIGHT}
+						width="100%"
+					/>
+				</Box>
 			</Box>
-			<Box gap="s12">
-				<SkeletonBlock
-					borderRadius={theme.borderRadii.s8}
-					height={16}
-					width="30%"
-				/>
-				<SkeletonBlock
-					borderRadius={theme.borderRadii.s12}
-					height={ROW_MIN_HEIGHT}
-					width="100%"
-				/>
-				<SkeletonBlock
-					borderRadius={theme.borderRadii.s12}
-					height={ROW_MIN_HEIGHT}
-					width="100%"
-				/>
-			</Box>
-		</Box>
+		</SkeletonGroup>
 	);
 }
 
 type TagSwipeRowProps = {
-	label: string;
+	tagName: string;
 	color: string;
 	disabled?: boolean;
 	isOpen: boolean;
-	onToggle: () => void;
-	onDelete: () => void;
-	onWillOpen: () => void;
-	onWillClose: () => void;
-	swipeableRef: (ref: SwipeableMethods | null) => void;
+	onToggle: (tagName: string) => void;
+	onDelete: (tagName: string) => void;
+	onWillOpen: (tagName: string) => void;
+	onWillClose: (tagName: string) => void;
+	registerSwipeableRef: (
+		tagName: string,
+		ref: SwipeableMethods | null,
+	) => void;
 };
 
-function TagSwipeRow({
-	label,
+const TagSwipeRow = memo(function TagSwipeRow({
+	tagName,
 	color,
 	disabled,
 	isOpen,
@@ -97,13 +101,36 @@ function TagSwipeRow({
 	onDelete,
 	onWillOpen,
 	onWillClose,
-	swipeableRef,
+	registerSwipeableRef,
 }: TagSwipeRowProps) {
+	const handleRef = useCallback(
+		(ref: SwipeableMethods | null) => {
+			registerSwipeableRef(tagName, ref);
+		},
+		[registerSwipeableRef, tagName],
+	);
+
+	const handlePressDelete = useCallback(() => {
+		onDelete(tagName);
+	}, [onDelete, tagName]);
+
+	const handlePressToggle = useCallback(() => {
+		onToggle(tagName);
+	}, [onToggle, tagName]);
+
+	const handleWillOpen = useCallback(() => {
+		onWillOpen(tagName);
+	}, [onWillOpen, tagName]);
+
+	const handleWillClose = useCallback(() => {
+		onWillClose(tagName);
+	}, [onWillClose, tagName]);
+
 	const renderRightActions = useCallback(
 		() => (
 			<Box flexDirection="row">
 				<TouchableOpacityBox
-					accessibilityLabel={`Remover ${label}`}
+					accessibilityLabel={`Remover ${tagName}`}
 					accessibilityRole="button"
 					alignItems="center"
 					backgroundColor="surface"
@@ -113,9 +140,9 @@ function TagSwipeRow({
 					justifyContent="center"
 					marginLeft="s2"
 					minHeight={ROW_MIN_HEIGHT}
-					onPress={onDelete}
-					opacity={disabled ? 0.5 : 1}
+					onPress={handlePressDelete}
 					paddingVertical="s10"
+					style={{ opacity: disabled ? 0.5 : 1 }}
 					width={SWIPE_ACTION_WIDTH}
 				>
 					<Icon
@@ -130,7 +157,7 @@ function TagSwipeRow({
 				</TouchableOpacityBox>
 			</Box>
 		),
-		[disabled, label, onDelete],
+		[disabled, handlePressDelete, tagName],
 	);
 
 	return (
@@ -138,10 +165,10 @@ function TagSwipeRow({
 			containerStyle={{ marginBottom: theme.spacing.s8 }}
 			enabled={!disabled}
 			friction={2}
-			onSwipeableWillClose={onWillClose}
-			onSwipeableWillOpen={onWillOpen}
+			onSwipeableWillClose={handleWillClose}
+			onSwipeableWillOpen={handleWillOpen}
 			overshootRight={false}
-			ref={swipeableRef}
+			ref={handleRef}
 			renderRightActions={renderRightActions}
 			rightThreshold={40}
 		>
@@ -154,7 +181,7 @@ function TagSwipeRow({
 				gap="s12"
 				justifyContent="center"
 				minHeight={ROW_MIN_HEIGHT}
-				onPress={onToggle}
+				onPress={handlePressToggle}
 				paddingHorizontal="s16"
 				paddingVertical="s14"
 			>
@@ -170,7 +197,7 @@ function TagSwipeRow({
 					preset="body_14/20"
 					style={{ flex: 1 }}
 				>
-					{label}
+					{tagName}
 				</Text>
 				<Icon
 					color="neutral__06"
@@ -181,7 +208,7 @@ function TagSwipeRow({
 			</TouchableOpacityBox>
 		</Swipeable>
 	);
-}
+});
 
 type TagSectionProps = {
 	title: string;
@@ -196,10 +223,13 @@ type TagSectionProps = {
 	onDelete: (tagName: string) => void;
 	onWillOpen: (tagName: string) => void;
 	onWillClose: (tagName: string) => void;
-	swipeableRef: (tagName: string, ref: SwipeableMethods | null) => void;
+	registerSwipeableRef: (
+		tagName: string,
+		ref: SwipeableMethods | null,
+	) => void;
 };
 
-function TagSection({
+const TagSection = memo(function TagSection({
 	title,
 	subtitle,
 	tags,
@@ -212,7 +242,7 @@ function TagSection({
 	onDelete,
 	onWillOpen,
 	onWillClose,
-	swipeableRef,
+	registerSwipeableRef,
 }: TagSectionProps) {
 	return (
 		<Box gap="s12">
@@ -233,12 +263,12 @@ function TagSection({
 							color={getTagColor(tag, allCategoryNames)}
 							disabled={isMutating}
 							isOpen={Boolean(openSwipeables[tag])}
-							label={tag}
-							onDelete={() => onDelete(tag)}
-							onToggle={() => onToggle(tag)}
-							onWillClose={() => onWillClose(tag)}
-							onWillOpen={() => onWillOpen(tag)}
-							swipeableRef={(ref) => swipeableRef(tag, ref)}
+							onDelete={onDelete}
+							onToggle={onToggle}
+							onWillClose={onWillClose}
+							onWillOpen={onWillOpen}
+							registerSwipeableRef={registerSwipeableRef}
+							tagName={tag}
 						/>
 					))}
 				</Box>
@@ -277,7 +307,7 @@ function TagSection({
 			)}
 		</Box>
 	);
-}
+});
 
 export function ManageCategories() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
@@ -293,15 +323,34 @@ export function ManageCategories() {
 		removeTag,
 	} = useTags();
 
-	const defaultTagNames = defaultTags.map((tag) => tag.name);
-	const allCategoryNames = [...customTags, ...defaultTagNames];
+	const defaultTagNames = useMemo(
+		() => defaultTags.map((tag) => tag.name),
+		[defaultTags],
+	);
+	const allCategoryNames = useMemo(
+		() => [...customTags, ...defaultTagNames],
+		[customTags, defaultTagNames],
+	);
+
+	const registerSwipeableRef = useCallback(
+		(tagName: string, ref: SwipeableMethods | null) => {
+			if (ref) {
+				swipeableRefs.current[tagName] = ref;
+			} else {
+				delete swipeableRefs.current[tagName];
+			}
+		},
+		[],
+	);
 
 	const handleSwipeableOpen = useCallback((key: string) => {
-		setOpenSwipeables((prev) => ({ ...prev, [key]: true }));
+		setOpenSwipeables((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
 	}, []);
 
 	const handleSwipeableClose = useCallback((key: string) => {
-		setOpenSwipeables((prev) => ({ ...prev, [key]: false }));
+		setOpenSwipeables((prev) =>
+			prev[key] ? { ...prev, [key]: false } : prev,
+		);
 	}, []);
 
 	const closeOtherSwipeables = useCallback((tagName: string) => {
@@ -314,17 +363,17 @@ export function ManageCategories() {
 
 	const handleToggleSwipeable = useCallback(
 		(tagName: string) => {
-			const isOpen = openSwipeables[tagName];
-
-			if (isOpen) {
-				swipeableRefs.current[tagName]?.close();
-				return;
-			}
-
-			closeOtherSwipeables(tagName);
-			swipeableRefs.current[tagName]?.openRight();
+			setOpenSwipeables((prev) => {
+				if (prev[tagName]) {
+					swipeableRefs.current[tagName]?.close();
+				} else {
+					closeOtherSwipeables(tagName);
+					swipeableRefs.current[tagName]?.openRight();
+				}
+				return prev;
+			});
 		},
-		[closeOtherSwipeables, openSwipeables],
+		[closeOtherSwipeables],
 	);
 
 	const handleDeleteTag = useCallback(
@@ -389,30 +438,18 @@ export function ManageCategories() {
 					borderTopRightRadius: CONTENT_TOP_RADIUS_PX,
 				}}
 			>
-				<KeyboardScreen
-					bottomOffset={theme.spacing.s24}
-					footer={
-						<Box
-							backgroundColor="surfaceMuted"
-							paddingHorizontal="s20"
-							paddingTop="s12"
-						>
-							<Button
-								disabled={isLoading || isMutating}
-								onPress={() => navigation.navigate("createCategory")}
-								showRightIcon
-								title="Adicionar categoria"
-							/>
-						</Box>
-					}
+				<ScrollView
+					contentContainerStyle={{
+						flexGrow: 1,
+						paddingBottom: theme.spacing.s24,
+						paddingHorizontal: theme.spacing.s20,
+						paddingTop: theme.spacing.s24,
+					}}
+					showsVerticalScrollIndicator={false}
+					style={{ flex: 1 }}
 					testID="manage-categories-keyboard-screen"
 				>
-					<Box
-						gap="s28"
-						paddingHorizontal="s20"
-						paddingTop="s24"
-						style={{ paddingBottom: theme.spacing.s24 }}
-					>
+					<Box gap="s28">
 						{isLoading ? (
 							<TagsSkeleton />
 						) : (
@@ -427,10 +464,8 @@ export function ManageCategories() {
 									onWillClose={handleSwipeableClose}
 									onWillOpen={handleWillOpen}
 									openSwipeables={openSwipeables}
+									registerSwipeableRef={registerSwipeableRef}
 									subtitle="Deslize para a esquerda ou toque no card para remover."
-									swipeableRef={(tagName, ref) => {
-										swipeableRefs.current[tagName] = ref;
-									}}
 									tags={customTags}
 									title="Personalizadas"
 								/>
@@ -445,10 +480,8 @@ export function ManageCategories() {
 									onWillClose={handleSwipeableClose}
 									onWillOpen={handleWillOpen}
 									openSwipeables={openSwipeables}
+									registerSwipeableRef={registerSwipeableRef}
 									subtitle="Deslize para a esquerda ou toque no card para remover."
-									swipeableRef={(tagName, ref) => {
-										swipeableRefs.current[tagName] = ref;
-									}}
 									tags={defaultTagNames}
 									title="Padrão"
 								/>
@@ -461,7 +494,21 @@ export function ManageCategories() {
 							</>
 						)}
 					</Box>
-				</KeyboardScreen>
+				</ScrollView>
+
+				<Box
+					backgroundColor="surfaceMuted"
+					paddingHorizontal="s20"
+					paddingTop="s12"
+					style={{ paddingBottom: Math.max(insets.bottom, theme.spacing.s24) }}
+				>
+					<Button
+						disabled={isLoading || isMutating}
+						onPress={() => navigation.navigate("createCategory")}
+						showRightIcon
+						title="Adicionar categoria"
+					/>
+				</Box>
 			</Box>
 		</View>
 	);

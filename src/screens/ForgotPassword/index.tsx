@@ -2,6 +2,7 @@ import { type RouteProp, useNavigation, useRoute } from "@react-navigation/nativ
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Button } from "@components/Button";
+import { DeviceSwapBanner } from "@components/DeviceSwapBanner";
 import { EmailDomainSuggestions } from "@components/EmailDomainSuggestions";
 import { FormField } from "@components/FormField";
 import { Header } from "@components/Header";
@@ -33,6 +34,9 @@ export function ForgotPassword() {
 		errorMessage,
 		feedbackMessage,
 		cooldownSeconds,
+		deviceSwapStatus,
+		deviceSwapFeedback,
+		deviceSwapError,
 		canRequestCode,
 		canSubmitCode,
 		setEmail,
@@ -40,6 +44,7 @@ export function ForgotPassword() {
 		requestCode,
 		goToEnterCode,
 		submitCode,
+		requestDeviceSwap,
 		goBack,
 	} = useForgotPassword({
 		initialEmail: route.params?.email,
@@ -231,6 +236,19 @@ export function ForgotPassword() {
 								>
 									{errorMessage}
 								</Text>
+							) : null}
+
+							{deviceSwapStatus !== "idle" ? (
+								<Box marginTop="s16">
+									<DeviceSwapBanner
+										errorMessage={deviceSwapError}
+										feedbackMessage={deviceSwapFeedback}
+										onRequestSwap={() => {
+											void requestDeviceSwap();
+										}}
+										status={deviceSwapStatus}
+									/>
+								</Box>
 							) : null}
 
 							<Box alignItems="center" marginTop="s20">

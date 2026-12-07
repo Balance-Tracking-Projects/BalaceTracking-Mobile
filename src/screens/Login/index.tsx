@@ -43,7 +43,11 @@ export function Login() {
 		setPassword,
 		submit,
 		performBiometricLogin,
-	} = useLogin();
+	} = useLogin({
+		onUnauthorizedDevice: (credentials) => {
+			navigation.navigate("unauthorizedDevice", credentials);
+		},
+	});
 
 	useEffect(() => {
 		const showSubscription = Keyboard.addListener(KEYBOARD_SHOW_EVENT, () => {

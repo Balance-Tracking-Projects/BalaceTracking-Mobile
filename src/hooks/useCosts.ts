@@ -2,15 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
 	AnnualExpenseMetrics,
+	AnnualMonthSpend,
 	MonthlyCostItem,
 	UpdateTransactionInput,
 } from "@domain/chat";
 import { chatService } from "@services/chat.service";
 import { userService } from "@services/user.service";
+import { dataSyncStore } from "@store/dataSyncStore";
 import {
 	formatBrlCurrency,
 	SHORT_MONTH_FORMATTER,
 } from "@utils/formatters";
+
+const EMPTY_ANNUAL_MONTHS: AnnualMonthSpend[] = [];
 
 export type CostPeriodMode = "month" | "year";
 
@@ -61,6 +65,7 @@ function buildCategorySummaries(items: MonthlyCostItem[]): CostCategorySummary[]
 
 export function useCosts() {
 	const loadRequestIdRef = useRef(0);
+	const lastLoadedAtRef = useRef(0);
 
 	/** Sempre inicia no mês/ano corrente (GET /cost do período mais recente). */
 	const [mode, setMode] = useState<CostPeriodMode>("month");
@@ -158,6 +163,7 @@ export function useCosts() {
 			setAnnualMetrics(targetMode === "year" ? result.annual ?? null : null);
 			setRankCategories(nextRank);
 			setPeriodBudget(nextBudget);
+			lastLoadedAtRef.current = Date.now();
 			setIsLoading(false);
 		} catch (error) {
 			if (requestId !== loadRequestIdRef.current) {
@@ -183,7 +189,16 @@ export function useCosts() {
 
 	/** Recarrega o período (aba/highlight/pull) sem desmontar a UI. */
 	const reload = useCallback(
-		async (options?: { background?: boolean }) => {
+		async (options?: { background?: boolean; minStaleMs?: number }) => {
+			if (
+				options?.minStaleMs &&
+				lastLoadedAtRef.current > 0 &&
+				Date.now() - lastLoadedAtRef.current < options.minStaleMs &&
+				dataSyncStore.getState().costsInvalidatedAt <= lastLoadedAtRef.current
+			) {
+				return;
+			}
+
 			await loadCosts(mode, month, year, {
 				background: options?.background ?? true,
 			});
@@ -208,6 +223,7 @@ export function useCosts() {
 
 	/** Monta a tela / troca período. */
 	useEffect(() => {
+		lastLoadedAtRef.current = 0;
 		void loadCosts(mode, month, year);
 	}, [loadCosts, mode, month, year]);
 
@@ -323,7 +339,8 @@ export function useCosts() {
 		items,
 		categories,
 		rankCategories,
-		annualMonths: mode === "year" ? annualMetrics?.months ?? [] : [],
+		annualMonths:
+			mode === "year" ? annualMetrics?.months ?? EMPTY_ANNUAL_MONTHS : EMPTY_ANNUAL_MONTHS,
 		monthlyAverageLabel:
 			mode === "year" && annualMetrics && annualMetrics.monthlyAverage > 0
 				? formatCurrency(annualMetrics.monthlyAverage)

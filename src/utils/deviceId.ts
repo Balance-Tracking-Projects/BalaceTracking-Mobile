@@ -6,14 +6,11 @@ import { Platform } from "react-native";
 const DEVICE_ID_KEY = "@device_id";
 const SIMULATOR_DEVICE_ID = "simulator-device-id";
 const UNKNOWN_DEVICE_ID = "unknown-device-id";
-/** Temporário para testes — remover antes de release. */
-const FORCE_DEVICE_ID = "device_teste";
 
-export async function getDeviceId(): Promise<string> {
-	if (FORCE_DEVICE_ID) {
-		return FORCE_DEVICE_ID;
-	}
+let cachedDeviceId: string | null = null;
+let inFlightDeviceId: Promise<string> | null = null;
 
+async function resolveDeviceId(): Promise<string> {
 	try {
 		const storedDeviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
 
@@ -54,4 +51,25 @@ export async function getDeviceId(): Promise<string> {
 		await AsyncStorage.setItem(DEVICE_ID_KEY, UNKNOWN_DEVICE_ID);
 		return UNKNOWN_DEVICE_ID;
 	}
+}
+
+export async function getDeviceId(): Promise<string> {
+	if (cachedDeviceId) {
+		return cachedDeviceId;
+	}
+
+	if (inFlightDeviceId) {
+		return inFlightDeviceId;
+	}
+
+	inFlightDeviceId = resolveDeviceId()
+		.then((id) => {
+			cachedDeviceId = id;
+			return id;
+		})
+		.finally(() => {
+			inFlightDeviceId = null;
+		});
+
+	return inFlightDeviceId;
 }

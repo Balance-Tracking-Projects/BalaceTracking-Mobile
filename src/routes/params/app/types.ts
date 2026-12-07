@@ -12,6 +12,7 @@ export type AppStackParamList = {
 	enableBiometric: undefined;
 	registerFinancial: undefined;
 	profile: undefined;
+	devices: undefined;
 	changePassword: undefined;
 	finances: undefined;
 	manageCategories: undefined;

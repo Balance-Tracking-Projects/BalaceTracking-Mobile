@@ -1,7 +1,7 @@
 import { ThemeProvider } from "@shopify/restyle";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -39,8 +39,11 @@ if (__DEV__) {
 SplashScreen.preventAutoHideAsync();
 configureNotificationHandler();
 
+const NOTIFICATION_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+
 export default function App() {
 	const [appIsReady, setAppIsReady] = useState(false);
+	const lastNotificationSyncAtRef = useRef(0);
 	const isAuthenticated = sessionStore((state) => state.isAuthenticated);
 	const requiresPasswordChange = sessionStore(
 		(state) => state.requiresPasswordChange,
@@ -61,8 +64,7 @@ export default function App() {
 
 			try {
 				await ensureFreshInstallAuthCleanup();
-				await applyStoredApiBaseUrl();
-				await getDeviceId();
+				await Promise.all([applyStoredApiBaseUrl(), getDeviceId()]);
 			} finally {
 				setAppIsReady(true);
 			}
@@ -100,16 +102,27 @@ export default function App() {
 			return;
 		}
 
-		void syncMonthStartNotifications(userStore.getState().id);
-		void syncContasDueNotificationsFromApi();
+		const syncNotifications = (force = false) => {
+			const now = Date.now();
+			if (
+				!force &&
+				now - lastNotificationSyncAtRef.current < NOTIFICATION_SYNC_COOLDOWN_MS
+			) {
+				return;
+			}
+			lastNotificationSyncAtRef.current = now;
+			void syncMonthStartNotifications(userStore.getState().id);
+			void syncContasDueNotificationsFromApi();
+		};
+
+		syncNotifications(true);
 		void flushFailedChatOutbox(userStore.getState().id);
 
 		const appStateSubscription = AppState.addEventListener(
 			"change",
 			(nextState) => {
 				if (nextState === "active") {
-					void syncMonthStartNotifications(userStore.getState().id);
-					void syncContasDueNotificationsFromApi();
+					syncNotifications();
 					void flushFailedChatOutbox(userStore.getState().id);
 				} else if (nextState === "background") {
 					void flushFailedChatOutbox(userStore.getState().id);

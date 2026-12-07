@@ -46,6 +46,11 @@ export type AppTabScreenProps<RouteName extends keyof AppTabParamList> =
 
 export type AppTabNavigatorParams = NavigatorScreenParams<AppTabParamList>;
 
+export type AuthRouteProp<RouteName extends keyof TAuthProps> = RouteProp<
+	TAuthProps,
+	RouteName
+>;
+
 export type AppRouteProp<RouteName extends keyof AppStackParamList> = RouteProp<
 	AppStackParamList,
 	RouteName

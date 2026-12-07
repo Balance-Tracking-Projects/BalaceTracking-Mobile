@@ -181,7 +181,7 @@ type AllContasRowProps = {
 	showDivider: boolean;
 	highlighted?: boolean;
 	onPress: (item: ContaListItem) => void;
-	onLayout?: (event: LayoutChangeEvent) => void;
+	onRowLayout?: (id: string, y: number) => void;
 };
 
 const AllContasRow = memo(function AllContasRow({
@@ -191,13 +191,24 @@ const AllContasRow = memo(function AllContasRow({
 	showDivider,
 	highlighted = false,
 	onPress,
-	onLayout,
+	onRowLayout,
 }: AllContasRowProps) {
 	const amountLabel =
 		item.amountType === "VARIABLE"
 			? "variável"
 			: formatCurrency(item.amount);
 	const valueLabel = hideValues ? HIDDEN_VALUE : amountLabel;
+
+	const handleLayout = useCallback(
+		(event: LayoutChangeEvent) => {
+			onRowLayout?.(item.id, event.nativeEvent.layout.y);
+		},
+		[item.id, onRowLayout],
+	);
+
+	const handlePress = useCallback(() => {
+		onPress(item);
+	}, [item, onPress]);
 
 	return (
 		<>
@@ -206,8 +217,8 @@ const AllContasRow = memo(function AllContasRow({
 				activeOpacity={0.7}
 				alignItems="center"
 				flexDirection="row"
-				onLayout={onLayout}
-				onPress={() => onPress(item)}
+				onLayout={onRowLayout ? handleLayout : undefined}
+				onPress={handlePress}
 				paddingHorizontal="s12"
 				paddingVertical="s14"
 				style={
@@ -286,24 +297,36 @@ function useKeyboardBottomInset(enabled: boolean): number {
 type RegisterValueModalProps = {
 	visible: boolean;
 	title: string;
-	digits: string;
 	isSubmitting: boolean;
-	onChangeDigits: (value: string) => void;
-	onConfirm: () => void;
+	onConfirm: (amount: number) => Promise<void>;
 	onClose: () => void;
 };
 
-function RegisterValueModal({
+const RegisterValueModal = memo(function RegisterValueModal({
 	visible,
 	title,
-	digits,
 	isSubmitting,
-	onChangeDigits,
 	onConfirm,
 	onClose,
 }: RegisterValueModalProps) {
 	const insets = useSafeAreaInsets();
 	const keyboardHeight = useKeyboardBottomInset(visible);
+	const [digits, setDigits] = useState("");
+
+	useEffect(() => {
+		if (visible) {
+			setDigits("");
+		}
+	}, [visible]);
+
+	const handleConfirm = () => {
+		const amount = currencyDigitsToNumber(digits);
+		if (amount <= 0) {
+			Alert.alert("Valor inválido", "Informe o valor da conta.");
+			return;
+		}
+		void onConfirm(amount);
+	};
 
 	return (
 		<Modal
@@ -342,9 +365,7 @@ function RegisterValueModal({
 					<TextInput
 						autoFocus
 						keyboardType="decimal-pad"
-						onChangeText={(value) =>
-							onChangeDigits(extractCurrencyDigits(value))
-						}
+						onChangeText={(value) => setDigits(extractCurrencyDigits(value))}
 						placeholder="R$ 0,00"
 						placeholderTextColor={theme.colors.neutral__06}
 						style={styles.input}
@@ -352,14 +373,14 @@ function RegisterValueModal({
 					/>
 					<Button
 						disabled={isSubmitting}
-						onPress={onConfirm}
+						onPress={handleConfirm}
 						title={isSubmitting ? "Salvando..." : "Confirmar"}
 					/>
 				</Box>
 			</Box>
 		</Modal>
 	);
-}
+});
 
 function EmptyList({ label }: { label: string }) {
 	return (
@@ -608,13 +629,8 @@ const ContasTableCard = memo(function ContasTableCard({
 									highlighted={highlightedId === item.id}
 									item={item}
 									key={`fixed-${item.id}`}
-									onLayout={
-										onRowLayout
-											? (event) =>
-													onRowLayout(item.id, event.nativeEvent.layout.y)
-											: undefined
-									}
 									onPress={onPress}
+									onRowLayout={onRowLayout}
 									showDivider={
 										index < fixedItems.length - 1 || variableItems.length > 0
 									}
@@ -645,13 +661,8 @@ const ContasTableCard = memo(function ContasTableCard({
 									highlighted={highlightedId === item.id}
 									item={item}
 									key={`variable-${item.id}`}
-									onLayout={
-										onRowLayout
-											? (event) =>
-													onRowLayout(item.id, event.nativeEvent.layout.y)
-											: undefined
-									}
 									onPress={onPress}
+									onRowLayout={onRowLayout}
 									showDivider={index < variableItems.length - 1}
 								/>
 							))}
@@ -663,7 +674,7 @@ const ContasTableCard = memo(function ContasTableCard({
 	);
 });
 
-export function Contas() {
+export const Contas = memo(function Contas() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
 	const insets = useSafeAreaInsets();
 	const {
@@ -688,7 +699,6 @@ export function Contas() {
 	const [registerTarget, setRegisterTarget] = useState<ContaListItem | null>(
 		null,
 	);
-	const [registerDigits, setRegisterDigits] = useState("");
 	const [highlightedId, setHighlightedId] = useState<string | null>(null);
 	const scrollRef = useRef<ScrollView>(null);
 	const rowOffsetRef = useRef<Record<string, number>>({});
@@ -711,7 +721,7 @@ export function Contas() {
 				return;
 			}
 			if (tabPageStore.getState().activePage === "contas") {
-				void reloadRef.current({ background: true });
+				void reloadRef.current({ background: true, minStaleMs: 30_000 });
 			}
 		}, []),
 	);
@@ -719,7 +729,7 @@ export function Contas() {
 	useEffect(() => {
 		const unsubscribe = tabPageStore.subscribe((state, previous) => {
 			if (state.activePage === "contas" && previous.activePage !== "contas") {
-				void reloadRef.current({ background: true });
+				void reloadRef.current({ background: true, minStaleMs: 30_000 });
 			}
 		});
 		return unsubscribe;
@@ -762,8 +772,11 @@ export function Contas() {
 	);
 
 	const openRegister = useCallback((item: ContaListItem) => {
-		setRegisterDigits("");
 		setRegisterTarget(item);
+	}, []);
+
+	const closeRegisterModal = useCallback(() => {
+		setRegisterTarget(null);
 	}, []);
 
 	const handlePay = useCallback(
@@ -785,25 +798,21 @@ export function Contas() {
 		setHideIncomeValues((current) => !current);
 	}, []);
 
-	const handleRegisterConfirm = async () => {
-		if (!registerTarget) {
-			return;
-		}
+	const handleRegisterConfirm = useCallback(
+		async (amount: number) => {
+			if (!registerTarget) {
+				return;
+			}
 
-		const amount = currencyDigitsToNumber(registerDigits);
-		if (amount <= 0) {
-			Alert.alert("Valor inválido", "Informe o valor da conta.");
-			return;
-		}
-
-		try {
-			await completeOne(registerTarget.id, amount);
-			setRegisterTarget(null);
-			setRegisterDigits("");
-		} catch {
-			/* erro no hook */
-		}
-	};
+			try {
+				await completeOne(registerTarget.id, amount);
+				setRegisterTarget(null);
+			} catch {
+				/* erro no hook */
+			}
+		},
+		[completeOne, registerTarget],
+	);
 
 	const hasIncomeContas =
 		incomeFixedItems.length > 0 || incomeVariableItems.length > 0;
@@ -982,23 +991,18 @@ export function Contas() {
 				</ScrollView>
 			</Box>
 
-			<RegisterValueModal
-				digits={registerDigits}
-				isSubmitting={isMutating}
-				onChangeDigits={setRegisterDigits}
-				onClose={() => {
-					setRegisterTarget(null);
-					setRegisterDigits("");
-				}}
-				onConfirm={() => {
-					void handleRegisterConfirm();
-				}}
-				title={registerTarget?.title ?? ""}
-				visible={Boolean(registerTarget)}
-			/>
+			{registerTarget ? (
+				<RegisterValueModal
+					isSubmitting={isMutating}
+					onClose={closeRegisterModal}
+					onConfirm={handleRegisterConfirm}
+					title={registerTarget.title}
+					visible
+				/>
+			) : null}
 		</Box>
 	);
-}
+});
 
 const styles = StyleSheet.create({
 	input: {

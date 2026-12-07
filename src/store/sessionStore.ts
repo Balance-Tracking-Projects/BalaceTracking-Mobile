@@ -2,6 +2,8 @@ import { create } from "zustand";
 
 import { setAccessToken } from "@services/api";
 import { chatMessagesStore } from "@store/chatMessagesStore";
+import { contasStore } from "@store/contasStore";
+import { dataSyncStore } from "@store/dataSyncStore";
 import { pendingBiometricStore } from "@store/pendingBiometricStore";
 import { sessionCredentialsStore } from "@store/sessionCredentialsStore";
 import { tagStore } from "@store/tagStore";
@@ -45,6 +47,8 @@ export const sessionStore = create<TSessionStore>((set) => ({
 		userStore.getState().clearUser();
 		tagStore.getState().clearTags();
 		chatMessagesStore.getState().reset();
+		contasStore.getState().reset();
+		dataSyncStore.getState().reset();
 		void cancelAllContasDueNotifications();
 		void cancelAllMonthStartNotifications();
 		set(() => ({

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import type { DeviceSwapStatus } from "@components/DeviceSwapBanner";
 import { ApiError } from "@domain/auth";
 import { setAccessToken } from "@services/api";
 import { userService } from "@services/user.service";
@@ -8,6 +9,7 @@ import { pendingBiometricStore } from "@store/pendingBiometricStore";
 import { sessionStore } from "@store/sessionStore";
 import { tabPageStore } from "@store/tabPageStore";
 import { userStore } from "@store/userStore";
+import { getDeviceId } from "@utils/deviceId";
 import { isValidEmail } from "@utils/isValidEmail";
 import { lastLoginEmailStorage } from "@utils/lastLoginEmailStorage";
 import {
@@ -43,6 +45,16 @@ export function useForgotPassword({
 	const [errorMessage, setErrorMessage] = useState("");
 	const [feedbackMessage, setFeedbackMessage] = useState("");
 	const [cooldownSeconds, setCooldownSeconds] = useState(0);
+	const [deviceSwapStatus, setDeviceSwapStatus] =
+		useState<DeviceSwapStatus>("idle");
+	const [deviceSwapFeedback, setDeviceSwapFeedback] = useState("");
+	const [deviceSwapError, setDeviceSwapError] = useState("");
+
+	const clearDeviceSwapState = useCallback(() => {
+		setDeviceSwapStatus("idle");
+		setDeviceSwapFeedback("");
+		setDeviceSwapError("");
+	}, []);
 
 	useEffect(() => {
 		if (email) {
@@ -76,15 +88,23 @@ export function useForgotPassword({
 		return () => clearInterval(intervalId);
 	}, [cooldownSeconds]);
 
-	const setEmail = useCallback((value: string) => {
-		setEmailState(value.toLowerCase());
-		setErrorMessage("");
-	}, []);
+	const setEmail = useCallback(
+		(value: string) => {
+			setEmailState(value.toLowerCase());
+			setErrorMessage("");
+			clearDeviceSwapState();
+		},
+		[clearDeviceSwapState],
+	);
 
-	const setCode = useCallback((value: string) => {
-		setCodeState(sanitizeAccessCode(value));
-		setErrorMessage("");
-	}, []);
+	const setCode = useCallback(
+		(value: string) => {
+			setCodeState(sanitizeAccessCode(value));
+			setErrorMessage("");
+			clearDeviceSwapState();
+		},
+		[clearDeviceSwapState],
+	);
 
 	const trimmedEmail = email.trim();
 	const canRequestCode =
@@ -94,7 +114,8 @@ export function useForgotPassword({
 	const canSubmitCode =
 		isValidEmail(trimmedEmail) &&
 		code.length === ACCESS_CODE_LENGTH &&
-		!isSubmitting;
+		!isSubmitting &&
+		deviceSwapStatus !== "requesting";
 
 	const requestCode = useCallback(async () => {
 		if (!canRequestCode) {
@@ -134,14 +155,16 @@ export function useForgotPassword({
 		}
 
 		setErrorMessage("");
+		clearDeviceSwapState();
 		setStep("enterCode");
-	}, [isSubmitting, trimmedEmail]);
+	}, [clearDeviceSwapState, isSubmitting, trimmedEmail]);
 
 	const submitCode = useCallback(async () => {
 		if (!canSubmitCode) {
 			return;
 		}
 
+		clearDeviceSwapState();
 		setErrorMessage("");
 		setIsSubmitting(true);
 
@@ -173,6 +196,14 @@ export function useForgotPassword({
 
 			sessionStore.getState().signIn(nextRoute);
 		} catch (error) {
+			if (error instanceof ApiError && error.status === 403) {
+				setErrorMessage("");
+				setDeviceSwapError("");
+				setDeviceSwapFeedback("");
+				setDeviceSwapStatus("unauthorized");
+				return;
+			}
+
 			setErrorMessage(
 				error instanceof Error
 					? error.message
@@ -181,7 +212,69 @@ export function useForgotPassword({
 		} finally {
 			setIsSubmitting(false);
 		}
-	}, [canSubmitCode, code, trimmedEmail]);
+	}, [canSubmitCode, clearDeviceSwapState, code, trimmedEmail]);
+
+	const requestDeviceSwap = useCallback(async () => {
+		if (deviceSwapStatus === "requesting") {
+			return;
+		}
+
+		if (!isValidEmail(trimmedEmail) || code.length !== ACCESS_CODE_LENGTH) {
+			setDeviceSwapError(
+				"Informe o e-mail e o código de 6 dígitos para solicitar a troca de dispositivo.",
+			);
+			return;
+		}
+
+		setDeviceSwapStatus("requesting");
+		setDeviceSwapError("");
+		setDeviceSwapFeedback("");
+
+		try {
+			const deviceId = await getDeviceId();
+			await userService.requestDeviceSwap({
+				email: trimmedEmail,
+				password: code,
+				deviceId,
+			});
+
+			setDeviceSwapStatus("requested");
+			setDeviceSwapFeedback(
+				"Solicitação enviada com sucesso! Acesse o aplicativo no dispositivo atualmente autorizado em Conta > Perfil > Dispositivos para aprovar a troca.",
+			);
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 409) {
+				const msg = error.message.toLowerCase();
+				if (
+					msg.includes("já autorizado") ||
+					msg.includes("ja autorizado")
+				) {
+					setDeviceSwapStatus("alreadyAuthorized");
+					setDeviceSwapFeedback(
+						"Este dispositivo já está autorizado para esta conta. Tente fazer login novamente.",
+					);
+					return;
+				}
+
+				setDeviceSwapStatus("unauthorized");
+				setDeviceSwapError(error.message);
+				return;
+			}
+
+			if (error instanceof ApiError && error.status === 401) {
+				clearDeviceSwapState();
+				setErrorMessage(error.message || "Credenciais inválidas.");
+				return;
+			}
+
+			setDeviceSwapStatus("unauthorized");
+			setDeviceSwapError(
+				error instanceof Error
+					? error.message
+					: "Não foi possível solicitar a troca de dispositivo.",
+			);
+		}
+	}, [clearDeviceSwapState, code, deviceSwapStatus, trimmedEmail]);
 
 	const goBack = useCallback(() => {
 		if (isSubmitting) {
@@ -191,12 +284,13 @@ export function useForgotPassword({
 		if (step === "enterCode") {
 			setCodeState("");
 			setErrorMessage("");
+			clearDeviceSwapState();
 			setStep("requestCode");
 			return;
 		}
 
 		onBackToLogin?.();
-	}, [isSubmitting, onBackToLogin, step]);
+	}, [clearDeviceSwapState, isSubmitting, onBackToLogin, step]);
 
 	return {
 		step,
@@ -206,6 +300,9 @@ export function useForgotPassword({
 		errorMessage,
 		feedbackMessage,
 		cooldownSeconds,
+		deviceSwapStatus,
+		deviceSwapFeedback,
+		deviceSwapError,
 		canRequestCode,
 		canSubmitCode,
 		setEmail,
@@ -213,6 +310,7 @@ export function useForgotPassword({
 		requestCode,
 		goToEnterCode,
 		submitCode,
+		requestDeviceSwap,
 		goBack,
 	};
 }

@@ -44,6 +44,7 @@ const handledResponseKeys = new Set<string>();
 let notificationHandlerConfigured = false;
 let inFlightPermissionRequest: Promise<boolean> | null = null;
 let inFlightMonthStartSync: Promise<void> | null = null;
+let monthStartChannelEnsured = false;
 
 export function buildMonthStartNotificationBody(monthIndex: number): string {
 	const safeIndex = ((monthIndex % 12) + 12) % 12;
@@ -119,7 +120,7 @@ export function recordNotificationError(
 }
 
 export async function ensureMonthStartNotificationChannel(): Promise<void> {
-	if (Platform.OS !== "android") {
+	if (Platform.OS !== "android" || monthStartChannelEnsured) {
 		return;
 	}
 
@@ -137,6 +138,7 @@ export async function ensureMonthStartNotificationChannel(): Promise<void> {
 		vibrationPattern: [0, 250, 250, 250],
 		lightColor: "#356B7D",
 	});
+	monthStartChannelEnsured = true;
 }
 
 export async function ensureNotificationPermissions(): Promise<boolean> {

@@ -15,7 +15,9 @@ import type {
 	TransactionSuggestion,
 } from "@domain/chat";
 import { chatService } from "@services/chat.service";
+import { stopAllAudioPlayback } from "@screens/Chat/components/ChatAudioPlaybackContext";
 import { chatMessagesStore } from "@store/chatMessagesStore";
+import { dataSyncStore } from "@store/dataSyncStore";
 import { userStore } from "@store/userStore";
 import {
 	appendCreateCostResult,
@@ -38,10 +40,13 @@ const AUDIO_MIME_TYPE = "audio/mp4";
 /** Página inicial ao abrir o chat. Refresh carrega page+1, page+2… */
 const INITIAL_HISTORY_PAGE = 0;
 export const MAX_RECORDING_DURATION_MS = 10_000;
-const RECORDING_TICK_MS = 100;
 const NOTIFICATION_DURATION_MS = 4_000;
 const SEND_ERROR_NOTIFICATION_MESSAGE =
 	"Erro ao enviar mensagem. Tente novamente.";
+const RECORDER_OPTIONS = {
+	...RecordingPresets.HIGH_QUALITY,
+	directory: "document" as const,
+};
 
 export type ChatNotification = {
 	id: number;
@@ -125,17 +130,13 @@ function mapHistoryItemsToMessages(items: CostHistoryItem[]): ChatUiMessage[] {
 }
 
 export function useChat() {
-	const recorder = useAudioRecorder({
-		...RecordingPresets.HIGH_QUALITY,
-		directory: "document",
-	});
+	const recorder = useAudioRecorder(RECORDER_OPTIONS);
 
 	const messages = chatMessagesStore((state) => state.messages);
 	const setMessages = chatMessagesStore((state) => state.setMessages);
 	const appendMessage = chatMessagesStore((state) => state.appendMessage);
 	const setHistoryLoaded = chatMessagesStore((state) => state.setHistoryLoaded);
 
-	const [draft, setDraft] = useState("");
 	const [suggestions, setSuggestions] = useState<TransactionSuggestion[]>([]);
 	const [pendingAudio, setPendingAudio] = useState<PendingChatAudio | null>(
 		null,
@@ -150,10 +151,10 @@ export function useChat() {
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [notification, setNotification] = useState<ChatNotification | null>(null);
 	const [isRecordingUi, setIsRecordingUi] = useState(false);
-	const [recordingDurationMs, setRecordingDurationMs] = useState(0);
 	const [maxDurationReached, setMaxDurationReached] = useState(false);
 
 	const loadedPageRef = useRef(-1);
+	const lastHistoryLoadedAtRef = useRef(0);
 	const hasMoreRef = useRef(true);
 	const isRefreshingRef = useRef(false);
 	const isSubmittingRef = useRef(false);
@@ -166,7 +167,9 @@ export function useChat() {
 	const notificationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
 		null,
 	);
-	const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+	const recordingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
+	);
 	const recordingStartedAtRef = useRef(0);
 	const isStoppingRecordingRef = useRef(false);
 	const stopAndSendAfterStartRef = useRef(false);
@@ -185,9 +188,9 @@ export function useChat() {
 				clearTimeout(notificationTimeoutRef.current);
 				notificationTimeoutRef.current = null;
 			}
-			if (recordingTimerRef.current) {
-				clearInterval(recordingTimerRef.current);
-				recordingTimerRef.current = null;
+			if (recordingTimeoutRef.current) {
+				clearTimeout(recordingTimeoutRef.current);
+				recordingTimeoutRef.current = null;
 			}
 		};
 	}, []);
@@ -214,85 +217,116 @@ export function useChat() {
 		}, NOTIFICATION_DURATION_MS);
 	}, []);
 
-	const reloadHistory = useCallback(async () => {
-		if (inFlightHistoryRef.current) {
-			return inFlightHistoryRef.current;
-		}
-
-		const requestId = ++historyRequestIdRef.current;
-		const hasExistingMessages = chatMessagesStore.getState().messages.length > 0;
-
-		if (!hasExistingMessages) {
-			setIsLoadingHistory(true);
-		}
-		setErrorMessage(null);
-		loadedPageRef.current = -1;
-		hasMoreRef.current = true;
-		setHasMoreHistory(true);
-
-		const run = (async () => {
-			try {
-				const [result, outboxItems] = await Promise.all([
-					chatService.getCostHistory(INITIAL_HISTORY_PAGE),
-					loadFailedOutboxMessages(userStore.getState().id),
-				]);
-				const mapped = mapHistoryItemsToMessages(result.items);
-
-				if (
-					!isMountedRef.current ||
-					requestId !== historyRequestIdRef.current
-				) {
-					return;
-				}
-
-				loadedPageRef.current = INITIAL_HISTORY_PAGE;
-				hasMoreRef.current = result.hasMore && result.items.length > 0;
-				setHasMoreHistory(hasMoreRef.current);
-				setHistoryLoaded(true);
-				setMessages((current) => {
-					const unresolvedInMemory = current.filter(
-						(item) =>
-							(item.status === "sending" || item.status === "error") &&
-							!(item.type === "audio" && !isValidAudioDuration(item.durationMillis)),
-					);
-					const existingIds = new Set([
-						...mapped.map((item) => item.id),
-						...unresolvedInMemory.map((item) => item.id),
-					]);
-					const hydratedOutbox = outboxItems
-						.filter((item) => !existingIds.has(item.id))
-						.map(toUiMessageFromOutbox);
-
-					return [...mapped, ...unresolvedInMemory, ...hydratedOutbox];
-				});
-			} catch (error) {
-				if (
-					!isMountedRef.current ||
-					requestId !== historyRequestIdRef.current
-				) {
-					return;
-				}
-
-				if (!hasExistingMessages) {
-					const message =
-						error instanceof Error
-							? error.message
-							: "Não foi possível carregar o histórico.";
-					setErrorMessage(message);
-					hasMoreRef.current = false;
-					setHasMoreHistory(false);
-				}
-			} finally {
-				inFlightHistoryRef.current = null;
-				if (isMountedRef.current) {
-					setIsLoadingHistory(false);
-				}
+	const reloadHistory = useCallback(
+		async (options?: { minStaleMs?: number }) => {
+			if (inFlightHistoryRef.current) {
+				return inFlightHistoryRef.current;
 			}
-		})();
 
-		inFlightHistoryRef.current = run;
-		return run;
-	}, [setHistoryLoaded, setMessages]);
+			if (
+				options?.minStaleMs &&
+				lastHistoryLoadedAtRef.current > 0 &&
+				chatMessagesStore.getState().historyLoaded &&
+				Date.now() - lastHistoryLoadedAtRef.current < options.minStaleMs
+			) {
+				return;
+			}
+
+			const requestId = ++historyRequestIdRef.current;
+			const hasExistingMessages = chatMessagesStore.getState().messages.length > 0;
+
+			if (!hasExistingMessages) {
+				setIsLoadingHistory(true);
+			}
+			setErrorMessage(null);
+			loadedPageRef.current = -1;
+			hasMoreRef.current = true;
+			setHasMoreHistory(true);
+
+			const run = (async () => {
+				try {
+					const [result, outboxItems] = await Promise.all([
+						chatService.getCostHistory(INITIAL_HISTORY_PAGE),
+						loadFailedOutboxMessages(userStore.getState().id),
+					]);
+					const mapped = mapHistoryItemsToMessages(result.items);
+
+					if (
+						!isMountedRef.current ||
+						requestId !== historyRequestIdRef.current
+					) {
+						return;
+					}
+
+					loadedPageRef.current = INITIAL_HISTORY_PAGE;
+					lastHistoryLoadedAtRef.current = Date.now();
+					hasMoreRef.current = result.hasMore && result.items.length > 0;
+					setHasMoreHistory(hasMoreRef.current);
+					setHistoryLoaded(true);
+					setMessages((current) => {
+						const existingById = new Map(
+							current.map((item) => [item.id, item]),
+						);
+						const stableMapped = mapped.map((nextItem) => {
+							const prev = existingById.get(nextItem.id);
+							if (
+								prev &&
+								prev.status === nextItem.status &&
+								prev.text === nextItem.text &&
+								prev.cost?.price === nextItem.cost?.price &&
+								prev.cost?.category === nextItem.cost?.category &&
+								prev.cost?.name === nextItem.cost?.name
+							) {
+								return prev;
+							}
+							return nextItem;
+						});
+
+						const unresolvedInMemory = current.filter(
+							(item) =>
+								(item.status === "sending" || item.status === "error") &&
+								!(item.type === "audio" && !isValidAudioDuration(item.durationMillis)),
+						);
+						const existingIds = new Set([
+							...stableMapped.map((item) => item.id),
+							...unresolvedInMemory.map((item) => item.id),
+						]);
+						const hydratedOutbox = outboxItems
+							.filter((item) => !existingIds.has(item.id))
+							.map(toUiMessageFromOutbox);
+
+						return [...stableMapped, ...unresolvedInMemory, ...hydratedOutbox];
+					});
+				} catch (error) {
+					if (
+						!isMountedRef.current ||
+						requestId !== historyRequestIdRef.current
+					) {
+						return;
+					}
+
+					if (!hasExistingMessages) {
+						const message =
+							error instanceof Error
+								? error.message
+								: "Não foi possível carregar o histórico.";
+						setErrorMessage(message);
+						hasMoreRef.current = false;
+						setHasMoreHistory(false);
+					}
+				} finally {
+					inFlightHistoryRef.current = null;
+					if (isMountedRef.current) {
+						setIsLoadingHistory(false);
+					}
+				}
+			})();
+
+			inFlightHistoryRef.current = run;
+			return run;
+		},
+		[setHistoryLoaded, setMessages],
+	);
 
 	const refreshSuggestions = useCallback(async () => {
 		const requestId = ++suggestionsRequestIdRef.current;
@@ -439,52 +473,27 @@ export function useChat() {
 	);
 
 	const clearRecordingTimer = useCallback(() => {
-		if (recordingTimerRef.current) {
-			clearInterval(recordingTimerRef.current);
-			recordingTimerRef.current = null;
+		if (recordingTimeoutRef.current) {
+			clearTimeout(recordingTimeoutRef.current);
+			recordingTimeoutRef.current = null;
 		}
 		recordingStartedAtRef.current = 0;
-		setRecordingDurationMs(0);
 	}, []);
 
-	const startRecordingTimer = useCallback(
-		(onMaxReached: () => void) => {
-			if (recordingTimerRef.current) {
-				clearInterval(recordingTimerRef.current);
-				recordingTimerRef.current = null;
-			}
+	const startRecordingTimer = useCallback((onMaxReached: () => void) => {
+		if (recordingTimeoutRef.current) {
+			clearTimeout(recordingTimeoutRef.current);
+			recordingTimeoutRef.current = null;
+		}
 
-			recordingStartedAtRef.current = Date.now();
-			setRecordingDurationMs(0);
-
-			recordingTimerRef.current = setInterval(() => {
-				const recorderDuration = recorder.getStatus().durationMillis ?? 0;
-				const wallDuration = Date.now() - recordingStartedAtRef.current;
-				const elapsed = Math.min(
-					MAX_RECORDING_DURATION_MS,
-					Math.max(recorderDuration, wallDuration),
-				);
-				setRecordingDurationMs(elapsed);
-
-				if (elapsed >= MAX_RECORDING_DURATION_MS) {
-					if (recordingTimerRef.current) {
-						clearInterval(recordingTimerRef.current);
-						recordingTimerRef.current = null;
-					}
-					onMaxReached();
-				}
-			}, RECORDING_TICK_MS);
-		},
-		[recorder],
-	);
+		recordingStartedAtRef.current = Date.now();
+		recordingTimeoutRef.current = setTimeout(() => {
+			recordingTimeoutRef.current = null;
+			onMaxReached();
+		}, MAX_RECORDING_DURATION_MS);
+	}, []);
 
 	useEffect(() => {
-		void ensureMicrophonePermission();
-		void setAudioModeAsync({
-			allowsRecording: true,
-			playsInSilentMode: true,
-		}).catch(() => undefined);
-
 		return () => {
 			const player = recordBeepPlayerRef.current;
 			recordBeepPlayerRef.current = null;
@@ -501,96 +510,98 @@ export function useChat() {
 				// ignore
 			}
 		};
-	}, [ensureMicrophonePermission]);
+	}, []);
 
-	const sendTextMessage = useCallback(async () => {
-		const text = draft.trim();
-		if (
-			!text ||
-			isSubmitting ||
-			isSubmittingRef.current ||
-			isRecordingSessionRef.current ||
-			recorder.isRecording ||
-			pendingAudio
-		) {
-			return;
-		}
+	const sendTextMessage = useCallback(
+		async (rawText: string) => {
+			const text = rawText.trim();
+			if (
+				!text ||
+				isSubmitting ||
+				isSubmittingRef.current ||
+				isRecordingSessionRef.current ||
+				recorder.isRecording ||
+				pendingAudio
+			) {
+				return;
+			}
 
-		isSubmittingRef.current = true;
-		const userMessageId = createMessageId();
-		const now = new Date();
-		const time = formatClockTime(now);
-		const messageDate = toApiLocalDateTime(now);
-		const userId = userStore.getState().id;
+			isSubmittingRef.current = true;
+			const userMessageId = createMessageId();
+			const now = new Date();
+			const time = formatClockTime(now);
+			const messageDate = toApiLocalDateTime(now);
+			const userId = userStore.getState().id;
 
-		setDraft("");
-		setErrorMessage(null);
-		setIsSubmitting(true);
-		markOutboxMessageInFlight(userMessageId, true);
+			setErrorMessage(null);
+			setIsSubmitting(true);
+			markOutboxMessageInFlight(userMessageId, true);
 
-		appendMessage({
-			id: userMessageId,
-			role: "user",
-			type: "text",
-			text,
-			time,
-			messageDate,
-			status: "sending",
-		});
-
-		try {
-			const result = await chatService.createCost({
-				message: text,
+			appendMessage({
+				id: userMessageId,
+				role: "user",
+				type: "text",
+				text,
+				time,
 				messageDate,
-				idempotencyKey: userMessageId,
+				status: "sending",
 			});
 
-			setMessages((current) =>
-				current.map((message) =>
-					message.id === userMessageId
-						? { ...message, status: "sent" }
-						: message,
-				),
-			);
-
-			appendCreateCostResult(appendMessage, result);
-			void refreshSuggestions();
-		} catch {
-			setMessages((current) =>
-				current.map((item) =>
-					item.id === userMessageId ? { ...item, status: "error" } : item,
-				),
-			);
-			void upsertFailedOutboxMessage(
-				{
-					id: userMessageId,
-					type: "text",
-					text,
-					time,
+			try {
+				const result = await chatService.createCost({
+					message: text,
 					messageDate,
-					createdAt: now.getTime(),
-				},
-				userId,
-			);
-			setPendingAudio(null);
-			setMaxDurationReached(false);
-			setErrorMessage(SEND_ERROR_NOTIFICATION_MESSAGE);
-			showNotification(SEND_ERROR_NOTIFICATION_MESSAGE);
-		} finally {
-			markOutboxMessageInFlight(userMessageId, false);
-			isSubmittingRef.current = false;
-			setIsSubmitting(false);
-		}
-	}, [
-		appendMessage,
-		draft,
-		isSubmitting,
-		pendingAudio,
-		recorder,
-		refreshSuggestions,
-		setMessages,
-		showNotification,
-	]);
+					idempotencyKey: userMessageId,
+				});
+
+				setMessages((current) =>
+					current.map((message) =>
+						message.id === userMessageId
+							? { ...message, status: "sent" }
+							: message,
+					),
+				);
+
+				appendCreateCostResult(appendMessage, result);
+				dataSyncStore.getState().invalidateAllFinancialData();
+				void refreshSuggestions();
+			} catch {
+				setMessages((current) =>
+					current.map((item) =>
+						item.id === userMessageId ? { ...item, status: "error" } : item,
+					),
+				);
+				void upsertFailedOutboxMessage(
+					{
+						id: userMessageId,
+						type: "text",
+						text,
+						time,
+						messageDate,
+						createdAt: now.getTime(),
+					},
+					userId,
+				);
+				setPendingAudio(null);
+				setMaxDurationReached(false);
+				setErrorMessage(SEND_ERROR_NOTIFICATION_MESSAGE);
+				showNotification(SEND_ERROR_NOTIFICATION_MESSAGE);
+			} finally {
+				markOutboxMessageInFlight(userMessageId, false);
+				isSubmittingRef.current = false;
+				setIsSubmitting(false);
+			}
+		},
+		[
+			appendMessage,
+			isSubmitting,
+			pendingAudio,
+			recorder,
+			refreshSuggestions,
+			setMessages,
+			showNotification,
+		],
+	);
 
 	const isRecordingSessionRef = useRef(false);
 	const stopAfterStartRef = useRef(false);
@@ -661,6 +672,7 @@ export function useChat() {
 				);
 
 				appendCreateCostResult(appendMessage, result);
+				dataSyncStore.getState().invalidateAllFinancialData();
 				setPendingAudio(null);
 				void refreshSuggestions();
 			} catch {
@@ -717,6 +729,7 @@ export function useChat() {
 		stopAndSendAfterStartRef.current = false;
 		cancelAfterStartRef.current = false;
 		isStoppingRecordingRef.current = false;
+		stopAllAudioPlayback();
 		setMaxDurationReached(false);
 		setIsRecordingUi(true);
 		setErrorMessage(null);
@@ -1103,6 +1116,7 @@ export function useChat() {
 
 				await removeFailedOutboxMessage(messageId, userId);
 				appendCreateCostResult(appendMessage, result);
+				dataSyncStore.getState().invalidateAllFinancialData();
 				void refreshSuggestions();
 			} catch {
 				setMessages((current) =>
@@ -1166,8 +1180,6 @@ export function useChat() {
 	}, [recorder, startRecording, stopRecording]);
 
 	return {
-		draft,
-		setDraft,
 		suggestions,
 		messages,
 		pendingAudio,
@@ -1177,7 +1189,6 @@ export function useChat() {
 		isRefreshingHistory,
 		hasMoreHistory,
 		isRecording: isRecordingUi,
-		recordingDurationMs,
 		maxDurationReached,
 		errorMessage,
 		notification,

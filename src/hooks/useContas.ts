@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
-import type { FinancialSummary } from "@domain/finances";
+import type { MonthlyCostItem } from "@domain/chat";
 import type {
 	CreateRecurringInput,
 	RecurringTransaction,
@@ -9,6 +9,8 @@ import type {
 import { chatService } from "@services/chat.service";
 import { recurringService } from "@services/recurring.service";
 import { userService } from "@services/user.service";
+import { contasStore, type ContaListItem } from "@store/contasStore";
+import { dataSyncStore } from "@store/dataSyncStore";
 import {
 	extractPaidRecurringIds,
 	syncContasDueNotifications,
@@ -20,11 +22,9 @@ import {
 	isRecurringScheduledInMonth,
 } from "@utils/recurringSchedule";
 
-export type ContaListItem = RecurringTransaction & {
-	paidThisMonth: boolean;
-	isDueToday: boolean;
-	isActiveThisMonth: boolean;
-};
+export type { ContaListItem };
+
+let inFlightLoad: Promise<MonthlyCostItem[] | null> | null = null;
 
 function formatCurrency(value?: number): string {
 	if (value === undefined) {
@@ -63,55 +63,105 @@ function mapContas(
 	});
 }
 
-export function useContas() {
-	const [items, setItems] = useState<ContaListItem[]>([]);
-	const [summary, setSummary] = useState<FinancialSummary | null>(null);
-	const [isLoading, setIsLoading] = useState(true);
-	const [isRefreshing, setIsRefreshing] = useState(false);
-	const [isMutating, setIsMutating] = useState(false);
-	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+type UseContasOptions = {
+	autoLoad?: boolean;
+};
 
-	const load = useCallback(async (options?: { background?: boolean }) => {
-		const background = options?.background === true;
-		if (background) {
-			setIsRefreshing(true);
-		} else {
-			setIsLoading(true);
-		}
-		setErrorMessage(null);
+export function useContas(options?: UseContasOptions) {
+	const autoLoad = options?.autoLoad ?? true;
 
-		const now = new Date();
+	const items = contasStore((state) => state.items);
+	const summary = contasStore((state) => state.summary);
+	const isLoading = contasStore((state) => state.isLoading);
+	const isRefreshing = contasStore((state) => state.isRefreshing);
+	const isMutating = contasStore((state) => state.isMutating);
+	const errorMessage = contasStore((state) => state.errorMessage);
 
-		try {
-			const [recurring, monthly, nextSummary] = await Promise.all([
-				recurringService.listRecurring(),
-				chatService.listCostsByMonth(now.getMonth() + 1, now.getFullYear()),
-				userService.getFinancialSummary().catch(() => null),
-			]);
+	const load = useCallback(
+		async (loadOptions?: {
+			background?: boolean;
+			minStaleMs?: number;
+		}): Promise<MonthlyCostItem[] | null> => {
+			const state = contasStore.getState();
 
-			const paidIds = extractPaidRecurringIds(monthly.items);
-
-			setItems(mapContas(recurring, paidIds, now));
-			void syncContasDueNotifications(recurring, paidIds);
-			if (nextSummary) {
-				setSummary(nextSummary);
+			if (
+				loadOptions?.minStaleMs &&
+				state.lastLoadedAt > 0 &&
+				Date.now() - state.lastLoadedAt < loadOptions.minStaleMs &&
+				dataSyncStore.getState().contasInvalidatedAt <= state.lastLoadedAt
+			) {
+				return null;
 			}
-		} catch (error) {
-			setErrorMessage(
-				error instanceof Error
-					? error.message
-					: "Não foi possível carregar as contas.",
-			);
-			setItems([]);
-		} finally {
-			setIsLoading(false);
-			setIsRefreshing(false);
-		}
-	}, []);
+
+			if (inFlightLoad) {
+				return inFlightLoad;
+			}
+
+			const background = loadOptions?.background === true;
+			if (background) {
+				state.setIsRefreshing(true);
+			} else {
+				state.setIsLoading(true);
+			}
+			state.setErrorMessage(null);
+
+			const run = (async () => {
+				const now = new Date();
+
+				try {
+					const [recurring, monthly, nextSummary] = await Promise.all([
+						recurringService.listRecurring(),
+						chatService.listCostsByMonth(
+							now.getMonth() + 1,
+							now.getFullYear(),
+						),
+						userService.getFinancialSummary().catch(() => null),
+					]);
+
+					const paidIds = extractPaidRecurringIds(monthly.items);
+
+					contasStore.getState().setLoadedData({
+						items: mapContas(recurring, paidIds, now),
+						summary: nextSummary,
+						loadedAt: Date.now(),
+					});
+					void syncContasDueNotifications(recurring, paidIds);
+
+					return monthly.items;
+				} catch (error) {
+					contasStore
+						.getState()
+						.setErrorMessage(
+							error instanceof Error
+								? error.message
+								: "Não foi possível carregar as contas.",
+						);
+					if (!background) {
+						contasStore.getState().setItems([]);
+					}
+					return null;
+				} finally {
+					contasStore.getState().setIsLoading(false);
+					contasStore.getState().setIsRefreshing(false);
+					inFlightLoad = null;
+				}
+			})();
+
+			inFlightLoad = run;
+			return run;
+		},
+		[],
+	);
 
 	useEffect(() => {
-		void load();
-	}, [load]);
+		if (!autoLoad) {
+			return;
+		}
+		void load({
+			background: contasStore.getState().lastLoadedAt > 0,
+			minStaleMs: 30_000,
+		});
+	}, [autoLoad, load]);
 
 	const dueToday = useMemo(() => {
 		const todayDay = new Date().getDate();
@@ -165,8 +215,8 @@ export function useContas() {
 			id: string,
 			amount?: number,
 		): Promise<{ entryId?: string; recurringId: string }> => {
-			setIsMutating(true);
-			setErrorMessage(null);
+			contasStore.getState().setIsMutating(true);
+			contasStore.getState().setErrorMessage(null);
 
 			try {
 				await recurringService.completeRecurring({
@@ -174,14 +224,21 @@ export function useContas() {
 					month: toYearMonth(),
 					amount,
 				});
-				await load({ background: true });
+				const monthlyItems = await load({ background: true });
+				dataSyncStore.getState().invalidateCosts();
+				dataSyncStore.getState().invalidateFinances();
 
-				const now = new Date();
-				const monthly = await chatService.listCostsByMonth(
-					now.getMonth() + 1,
-					now.getFullYear(),
-				);
-				const matchingItems = monthly.items.filter(
+				const resolvedItems =
+					monthlyItems ??
+					(await chatService
+						.listCostsByMonth(
+							new Date().getMonth() + 1,
+							new Date().getFullYear(),
+						)
+						.then((res) => res.items)) ??
+					[];
+
+				const matchingItems = resolvedItems.filter(
 					(item) => item.recurringTransactionId === id,
 				);
 				const completedItems = matchingItems.filter(
@@ -199,14 +256,16 @@ export function useContas() {
 
 				return { entryId: match?.id, recurringId: id };
 			} catch (error) {
-				setErrorMessage(
-					error instanceof Error
-						? error.message
-						: "Não foi possível registrar o pagamento.",
-				);
+				contasStore
+					.getState()
+					.setErrorMessage(
+						error instanceof Error
+							? error.message
+							: "Não foi possível registrar o pagamento.",
+					);
 				throw error;
 			} finally {
-				setIsMutating(false);
+				contasStore.getState().setIsMutating(false);
 			}
 		},
 		[load],
@@ -221,47 +280,58 @@ export function useContas() {
 			return;
 		}
 
-		setIsMutating(true);
-		setErrorMessage(null);
+		contasStore.getState().setIsMutating(true);
+		contasStore.getState().setErrorMessage(null);
 
 		try {
-			for (const item of targets) {
-				await recurringService.completeRecurring({
-					id: item.id,
-					month: toYearMonth(),
-					amount: item.amount,
-				});
-			}
-			await load({ background: true });
-		} catch (error) {
-			setErrorMessage(
-				error instanceof Error
-					? error.message
-					: "Não foi possível pagar as contas fixas.",
+			const yearMonth = toYearMonth();
+			await Promise.all(
+				targets.map((item) =>
+					recurringService.completeRecurring({
+						id: item.id,
+						month: yearMonth,
+						amount: item.amount,
+					}),
+				),
 			);
+			await load({ background: true });
+			dataSyncStore.getState().invalidateCosts();
+			dataSyncStore.getState().invalidateFinances();
+		} catch (error) {
+			contasStore
+				.getState()
+				.setErrorMessage(
+					error instanceof Error
+						? error.message
+						: "Não foi possível pagar as contas fixas.",
+				);
 			throw error;
 		} finally {
-			setIsMutating(false);
+			contasStore.getState().setIsMutating(false);
 		}
 	}, [dueToday, load]);
 
 	const createConta = useCallback(
 		async (input: CreateRecurringInput) => {
-			setIsMutating(true);
-			setErrorMessage(null);
+			contasStore.getState().setIsMutating(true);
+			contasStore.getState().setErrorMessage(null);
 
 			try {
 				await recurringService.createRecurring(input);
 				await load({ background: true });
+				dataSyncStore.getState().invalidateCosts();
+				dataSyncStore.getState().invalidateFinances();
 			} catch (error) {
-				setErrorMessage(
-					error instanceof Error
-						? error.message
-						: "Não foi possível criar a conta.",
-				);
+				contasStore
+					.getState()
+					.setErrorMessage(
+						error instanceof Error
+							? error.message
+							: "Não foi possível criar a conta.",
+					);
 				throw error;
 			} finally {
-				setIsMutating(false);
+				contasStore.getState().setIsMutating(false);
 			}
 		},
 		[load],
@@ -269,21 +339,25 @@ export function useContas() {
 
 	const updateConta = useCallback(
 		async (input: UpdateRecurringInput) => {
-			setIsMutating(true);
-			setErrorMessage(null);
+			contasStore.getState().setIsMutating(true);
+			contasStore.getState().setErrorMessage(null);
 
 			try {
 				await recurringService.updateRecurring(input);
 				await load({ background: true });
+				dataSyncStore.getState().invalidateCosts();
+				dataSyncStore.getState().invalidateFinances();
 			} catch (error) {
-				setErrorMessage(
-					error instanceof Error
-						? error.message
-						: "Não foi possível atualizar a conta.",
-				);
+				contasStore
+					.getState()
+					.setErrorMessage(
+						error instanceof Error
+							? error.message
+							: "Não foi possível atualizar a conta.",
+					);
 				throw error;
 			} finally {
-				setIsMutating(false);
+				contasStore.getState().setIsMutating(false);
 			}
 		},
 		[load],
@@ -291,21 +365,25 @@ export function useContas() {
 
 	const removeConta = useCallback(
 		async (id: string) => {
-			setIsMutating(true);
-			setErrorMessage(null);
+			contasStore.getState().setIsMutating(true);
+			contasStore.getState().setErrorMessage(null);
 
 			try {
 				await recurringService.deleteRecurring(id);
 				await load({ background: true });
+				dataSyncStore.getState().invalidateCosts();
+				dataSyncStore.getState().invalidateFinances();
 			} catch (error) {
-				setErrorMessage(
-					error instanceof Error
-						? error.message
-						: "Não foi possível remover a conta.",
-				);
+				contasStore
+					.getState()
+					.setErrorMessage(
+						error instanceof Error
+							? error.message
+							: "Não foi possível remover a conta.",
+					);
 				throw error;
 			} finally {
-				setIsMutating(false);
+				contasStore.getState().setIsMutating(false);
 			}
 		},
 		[load],

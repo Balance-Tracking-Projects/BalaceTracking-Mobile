@@ -1,5 +1,5 @@
 import { useFocusEffect } from "@react-navigation/native";
-import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentType, memo, useCallback, useEffect, useRef, useState } from "react";
 import {
 	Alert,
 	BackHandler,
@@ -29,9 +29,9 @@ import {
 } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
 
-function FinancesTab() {
+const FinancesTab = memo(function FinancesTab() {
 	return <Finances embedded />;
-}
+});
 
 const PAGE_COMPONENTS: Record<TabPageId, ComponentType> = {
 	chat: Chat,
@@ -40,6 +40,25 @@ const PAGE_COMPONENTS: Record<TabPageId, ComponentType> = {
 	financas: FinancesTab,
 	user: User,
 };
+
+type TabPageSlotProps = {
+	pageId: TabPageId;
+	width: number;
+	mounted: boolean;
+};
+
+const TabPageSlot = memo(function TabPageSlot({
+	pageId,
+	width,
+	mounted,
+}: TabPageSlotProps) {
+	const Page = PAGE_COMPONENTS[pageId];
+	return (
+		<Box flex={1} style={{ width }}>
+			{mounted ? <Page /> : null}
+		</Box>
+	);
+});
 const TAB_BAR_ANIMATION_MS = 280;
 const TAB_BAR_HIDDEN_TRANSLATE_Y = theme.spacing.s100;
 
@@ -205,14 +224,14 @@ export function AppPager() {
 				showsHorizontalScrollIndicator={false}
 				style={{ flex: 1 }}
 			>
-				{TAB_PAGE_ORDER.map((pageId) => {
-					const Page = PAGE_COMPONENTS[pageId];
-					return (
-						<Box flex={1} key={pageId} style={{ width: windowWidth }}>
-							{mountedPages.has(pageId) ? <Page /> : null}
-						</Box>
-					);
-				})}
+				{TAB_PAGE_ORDER.map((pageId) => (
+					<TabPageSlot
+						key={pageId}
+						mounted={mountedPages.has(pageId)}
+						pageId={pageId}
+						width={windowWidth}
+					/>
+				))}
 			</ScrollView>
 			<Animated.View
 				pointerEvents={activePage === "chat" ? "none" : "box-none"}

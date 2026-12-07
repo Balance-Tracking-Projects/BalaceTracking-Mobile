@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 import { icons, type IconName } from "./icons";
 import { theme, type ThemeColors } from "@theme/theme";
 
@@ -11,7 +13,7 @@ export type IconProps = {
 	strokeWidth?: number;
 };
 
-export function Icon({
+export const Icon = memo(function Icon({
 	icon,
 	color = "textPrimary",
 	size = DEFAULT_SIZE,
@@ -26,6 +28,6 @@ export function Icon({
 			strokeWidth={strokeWidth}
 		/>
 	);
-}
+});
 
 export type { IconName };

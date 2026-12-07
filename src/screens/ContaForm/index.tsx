@@ -27,6 +27,7 @@ import type {
 import { useContas } from "@hooks/useContas";
 import { useTags } from "@hooks/useTags";
 import type { AppRouteProp, TAppStackNavigationProp } from "@routes/types";
+import { contasStore } from "@store/contasStore";
 import { entryHighlightStore } from "@store/entryHighlightStore";
 import { tabPageStore } from "@store/tabPageStore";
 import { theme } from "@theme/theme";
@@ -82,6 +83,10 @@ const MONTH_SHORT_LABELS = [
   "Dez",
 ] as const;
 const NATIVE_PICKER_HEIGHT = 216;
+const END_MONTH_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
+  month: "long",
+  year: "numeric",
+});
 
 const inputStyle = {
   borderColor: theme.colors.border,
@@ -267,6 +272,147 @@ function FieldLabel({ children }: { children: string }) {
   );
 }
 
+function RegisterValueSheetModal({
+  title,
+  bottomInset,
+  isMutating,
+  onClose,
+  onConfirm,
+}: {
+  title: string;
+  bottomInset: number;
+  isMutating: boolean;
+  onClose: () => void;
+  onConfirm: (amount: number) => void;
+}) {
+  const [registerDigits, setRegisterDigits] = useState("");
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const onShow = (event: { endCoordinates?: { height?: number } }) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+    };
+    const onHide = () => setKeyboardHeight(0);
+
+    const showSub = Keyboard.addListener("keyboardWillShow", onShow);
+    const hideSub = Keyboard.addListener("keyboardWillHide", onHide);
+    const showSubAndroid = Keyboard.addListener("keyboardDidShow", onShow);
+    const hideSubAndroid = Keyboard.addListener("keyboardDidHide", onHide);
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      showSubAndroid.remove();
+      hideSubAndroid.remove();
+    };
+  }, []);
+
+  const handleConfirm = () => {
+    const amount = currencyDigitsToNumber(registerDigits);
+    if (amount <= 0) {
+      Alert.alert("Valor inválido", "Informe o valor da conta.");
+      return;
+    }
+    onConfirm(amount);
+  };
+
+  return (
+    <Modal
+      animationType="fade"
+      onRequestClose={onClose}
+      transparent
+      visible
+    >
+      <Box flex={1} justifyContent="flex-end">
+        <Pressable
+          onPress={onClose}
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: "rgba(9, 34, 56, 0.4)",
+          }}
+        />
+        <Box
+          backgroundColor="surface"
+          borderTopLeftRadius="s28"
+          borderTopRightRadius="s28"
+          gap="s16"
+          paddingHorizontal="s20"
+          paddingTop="s20"
+          style={{
+            marginBottom: keyboardHeight,
+            paddingBottom: Math.max(bottomInset, theme.spacing.s20),
+          }}
+        >
+          <Box
+            alignItems="center"
+            flexDirection="row"
+            justifyContent="space-between"
+          >
+            <Text color="textPrimary" fontWeight="bold" preset="headline_20/25">
+              Registrar valor
+            </Text>
+            <TouchableOpacityBox
+              accessibilityLabel="Fechar"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={onClose}
+              padding="s4"
+            >
+              <Icon
+                color="textSecondary"
+                icon="X"
+                size={20}
+                strokeWidth={ICON_STROKE}
+              />
+            </TouchableOpacityBox>
+          </Box>
+          <Text color="textSecondary" fontWeight="regular" preset="body_14/20">
+            {title}
+          </Text>
+          <Box alignItems="center" flexDirection="row" gap="s8">
+            <Box flex={1}>
+              <TextInput
+                autoFocus
+                keyboardType="decimal-pad"
+                onChangeText={(value) =>
+                  setRegisterDigits(extractCurrencyDigits(value))
+                }
+                placeholder="R$ 0,00"
+                placeholderTextColor={theme.colors.neutral__06}
+                style={inputStyle}
+                value={
+                  registerDigits
+                    ? formatCurrencyFromDigits(registerDigits)
+                    : ""
+                }
+              />
+            </Box>
+            <TouchableOpacityBox
+              accessibilityRole="button"
+              alignItems="center"
+              backgroundColor="success"
+              borderRadius="s16"
+              disabled={isMutating}
+              height={theme.spacing.s56}
+              justifyContent="center"
+              onPress={handleConfirm}
+              paddingHorizontal="s20"
+            >
+              <Text color="white" fontWeight="bold" preset="body_14/20">
+                {isMutating ? "..." : "OK"}
+              </Text>
+            </TouchableOpacityBox>
+          </Box>
+        </Box>
+      </Box>
+    </Modal>
+  );
+}
+
 type PickerMode = "dueDay" | "endMonth" | null;
 
 export function ContaForm() {
@@ -287,7 +433,9 @@ export function ContaForm() {
     completeOne,
     isLoading,
     isMutating,
-  } = useContas();
+  } = useContas({
+    autoLoad: mode === "edit" && contasStore.getState().items.length === 0,
+  });
   const { defaultTags, customTags } = useTags();
 
   const initial = editId ? getById(editId) : null;
@@ -313,8 +461,6 @@ export function ContaForm() {
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
   const [draftPickerDate, setDraftPickerDate] = useState(() => new Date());
   const [registerVisible, setRegisterVisible] = useState(false);
-  const [registerDigits, setRegisterDigits] = useState("");
-  const [registerKeyboardHeight, setRegisterKeyboardHeight] = useState(0);
   const [registeredEntryId, setRegisteredEntryId] = useState<string | null>(
     null,
   );
@@ -387,30 +533,6 @@ export function ContaForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editId, mode, initial?.id]);
 
-  useEffect(() => {
-    if (!registerVisible) {
-      setRegisterKeyboardHeight((current) => (current === 0 ? current : 0));
-      return;
-    }
-
-    const onShow = (event: { endCoordinates?: { height?: number } }) => {
-      setRegisterKeyboardHeight(event.endCoordinates?.height ?? 0);
-    };
-    const onHide = () => setRegisterKeyboardHeight(0);
-
-    const showSub = Keyboard.addListener("keyboardWillShow", onShow);
-    const hideSub = Keyboard.addListener("keyboardWillHide", onHide);
-    const showSubAndroid = Keyboard.addListener("keyboardDidShow", onShow);
-    const hideSubAndroid = Keyboard.addListener("keyboardDidHide", onHide);
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-      showSubAndroid.remove();
-      hideSubAndroid.remove();
-    };
-  }, [registerVisible]);
-
   const dueDayDate = useMemo(() => {
     const now = new Date();
     const lastDay = new Date(
@@ -450,10 +572,7 @@ export function ContaForm() {
     pickerMode === "endMonth" ? "Mês de encerramento" : "Dia de Vencimento";
 
   const endMonthLabel = hasEndMonth
-    ? new Intl.DateTimeFormat("pt-BR", {
-        month: "long",
-        year: "numeric",
-      }).format(endMonth)
+    ? END_MONTH_FORMATTER.format(endMonth)
     : "Sem data de encerramento";
 
   const buildPayload = (): CreateRecurringInput | null => {
@@ -578,7 +697,6 @@ export function ContaForm() {
     try {
       const result = await completeOne(editId, amount);
       setRegisterVisible(false);
-      setRegisterDigits("");
       setRegisteredEntryId(result.entryId ?? result.recurringId);
       Keyboard.dismiss();
     } catch {
@@ -594,7 +712,6 @@ export function ContaForm() {
     Keyboard.dismiss();
 
     if (amountType === "VARIABLE") {
-      setRegisterDigits("");
       setRegisterVisible(true);
       return;
     }
@@ -605,15 +722,6 @@ export function ContaForm() {
         "Valor inválido",
         "Informe um valor fixo válido antes de registrar.",
       );
-      return;
-    }
-    void registerPayment(amount);
-  };
-
-  const handleRegisterConfirm = () => {
-    const amount = currencyDigitsToNumber(registerDigits);
-    if (amount <= 0) {
-      Alert.alert("Valor inválido", "Informe o valor da conta.");
       return;
     }
     void registerPayment(amount);
@@ -1099,185 +1207,89 @@ export function ContaForm() {
         />
       ) : null}
 
-      <Modal
-        animationType="fade"
-        onRequestClose={closePicker}
-        transparent
-        visible={
-          pickerMode === "endMonth" ||
-          (Platform.OS === "ios" && pickerMode === "dueDay")
-        }
-      >
-        <Box flex={1} justifyContent="flex-end">
-          <Pressable
-            onPress={closePicker}
-            style={{
-              position: "absolute",
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              backgroundColor: "rgba(9, 34, 56, 0.4)",
-            }}
-          />
-          <Box
-            backgroundColor="surface"
-            borderTopLeftRadius="s28"
-            borderTopRightRadius="s28"
-            paddingBottom="s24"
-          >
+      {pickerMode === "endMonth" ||
+      (Platform.OS === "ios" && pickerMode === "dueDay") ? (
+        <Modal
+          animationType="fade"
+          onRequestClose={closePicker}
+          transparent
+          visible
+        >
+          <Box flex={1} justifyContent="flex-end">
+            <Pressable
+              onPress={closePicker}
+              style={{
+                position: "absolute",
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
+                backgroundColor: "rgba(9, 34, 56, 0.4)",
+              }}
+            />
             <Box
-              alignItems="center"
-              flexDirection="row"
-              justifyContent="space-between"
-              paddingBottom="s8"
-              paddingHorizontal="s16"
-              paddingTop="s12"
+              backgroundColor="surface"
+              borderTopLeftRadius="s28"
+              borderTopRightRadius="s28"
+              paddingBottom="s24"
             >
-              <Text
-                color="textPrimary"
-                fontWeight="semibold"
-                preset="body_14/20"
-                style={{ flex: 1, paddingRight: theme.spacing.s12 }}
-              >
-                {pickerTitle}
-              </Text>
-              <TouchableOpacityBox hitSlop={8} onPress={confirmPicker}>
-                <Text color="primary" fontWeight="semibold" preset="body_14/20">
-                  OK
-                </Text>
-              </TouchableOpacityBox>
-            </Box>
-            {pickerMode === "endMonth" ? (
-              <MonthYearSelector
-                onChange={setDraftPickerDate}
-                value={draftPickerDate}
-              />
-            ) : (
-              <DateTimePicker
-                display="spinner"
-                locale="pt-BR"
-                mode="date"
-                onChange={handleIosDraftChange}
-                style={{ height: NATIVE_PICKER_HEIGHT }}
-                themeVariant="light"
-                value={draftPickerDate}
-              />
-            )}
-          </Box>
-        </Box>
-      </Modal>
-
-      <Modal
-        animationType="fade"
-        onRequestClose={() => {
-          Keyboard.dismiss();
-          setRegisterVisible(false);
-        }}
-        transparent
-        visible={registerVisible}
-      >
-        <Box flex={1} justifyContent="flex-end">
-          <Pressable
-            onPress={() => {
-              Keyboard.dismiss();
-              setRegisterVisible(false);
-            }}
-            style={{
-              position: "absolute",
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              backgroundColor: "rgba(9, 34, 56, 0.4)",
-            }}
-          />
-          <Box
-            backgroundColor="surface"
-            borderTopLeftRadius="s28"
-            borderTopRightRadius="s28"
-            gap="s16"
-            paddingHorizontal="s20"
-            paddingTop="s20"
-            style={{
-              marginBottom: registerKeyboardHeight,
-              paddingBottom: Math.max(insets.bottom, theme.spacing.s20),
-            }}
-          >
-            <Box
-              alignItems="center"
-              flexDirection="row"
-              justifyContent="space-between"
-            >
-              <Text
-                color="textPrimary"
-                fontWeight="bold"
-                preset="headline_20/25"
-              >
-                Registrar valor
-              </Text>
-              <TouchableOpacityBox
-                accessibilityLabel="Fechar"
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setRegisterVisible(false);
-                }}
-                padding="s4"
-              >
-                <Icon
-                  color="textSecondary"
-                  icon="X"
-                  size={20}
-                  strokeWidth={ICON_STROKE}
-                />
-              </TouchableOpacityBox>
-            </Box>
-            <Text
-              color="textSecondary"
-              fontWeight="regular"
-              preset="body_14/20"
-            >
-              {title}
-            </Text>
-            <Box alignItems="center" flexDirection="row" gap="s8">
-              <Box flex={1}>
-                <TextInput
-                  autoFocus
-                  keyboardType="decimal-pad"
-                  onChangeText={(value) =>
-                    setRegisterDigits(extractCurrencyDigits(value))
-                  }
-                  placeholder="R$ 0,00"
-                  placeholderTextColor={theme.colors.neutral__06}
-                  style={inputStyle}
-                  value={
-                    registerDigits
-                      ? formatCurrencyFromDigits(registerDigits)
-                      : ""
-                  }
-                />
-              </Box>
-              <TouchableOpacityBox
-                accessibilityRole="button"
+              <Box
                 alignItems="center"
-                backgroundColor="success"
-                borderRadius="s16"
-                disabled={isMutating}
-                height={theme.spacing.s56}
-                justifyContent="center"
-                onPress={handleRegisterConfirm}
-                paddingHorizontal="s20"
+                flexDirection="row"
+                justifyContent="space-between"
+                paddingBottom="s8"
+                paddingHorizontal="s16"
+                paddingTop="s12"
               >
-                <Text color="white" fontWeight="bold" preset="body_14/20">
-                  {isMutating ? "..." : "OK"}
+                <Text
+                  color="textPrimary"
+                  fontWeight="semibold"
+                  preset="body_14/20"
+                  style={{ flex: 1, paddingRight: theme.spacing.s12 }}
+                >
+                  {pickerTitle}
                 </Text>
-              </TouchableOpacityBox>
+                <TouchableOpacityBox hitSlop={8} onPress={confirmPicker}>
+                  <Text color="primary" fontWeight="semibold" preset="body_14/20">
+                    OK
+                  </Text>
+                </TouchableOpacityBox>
+              </Box>
+              {pickerMode === "endMonth" ? (
+                <MonthYearSelector
+                  onChange={setDraftPickerDate}
+                  value={draftPickerDate}
+                />
+              ) : (
+                <DateTimePicker
+                  display="spinner"
+                  locale="pt-BR"
+                  mode="date"
+                  onChange={handleIosDraftChange}
+                  style={{ height: NATIVE_PICKER_HEIGHT }}
+                  themeVariant="light"
+                  value={draftPickerDate}
+                />
+              )}
             </Box>
           </Box>
-        </Box>
-      </Modal>
+        </Modal>
+      ) : null}
+
+      {registerVisible ? (
+        <RegisterValueSheetModal
+          bottomInset={insets.bottom}
+          isMutating={isMutating}
+          onClose={() => {
+            Keyboard.dismiss();
+            setRegisterVisible(false);
+          }}
+          onConfirm={(amount) => {
+            void registerPayment(amount);
+          }}
+          title={title}
+        />
+      ) : null}
     </ScreenBackground>
   );
 }

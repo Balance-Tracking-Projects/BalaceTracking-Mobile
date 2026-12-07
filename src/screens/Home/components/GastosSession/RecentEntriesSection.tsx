@@ -101,6 +101,133 @@ function entryMatchesHighlight(
 	return false;
 }
 
+type EntryCardProps = {
+	entry: MonthlyCostItem;
+	entryKey: string;
+	groupKey: string | null;
+	showDateInSubtitle: boolean;
+	isHighlighted: boolean;
+	avatarColor: string;
+	formatCurrency: (value: number) => string;
+	onPress: (entry: MonthlyCostItem) => void;
+	onRowLayout: (key: string, y: number, groupKey: string | null) => void;
+};
+
+const EntryCard = memo(function EntryCard({
+	entry,
+	entryKey,
+	groupKey,
+	showDateInSubtitle,
+	isHighlighted,
+	avatarColor,
+	formatCurrency,
+	onPress,
+	onRowLayout,
+}: EntryCardProps) {
+	const category = entry.tags[0]?.trim() || "Outros";
+	const initial = entry.title.trim().charAt(0).toUpperCase() || "?";
+	const isIncome = entry.type === "INCOME";
+	const isPlanned = entry.status === "PLANNED";
+	const isVariablePlanned = isPlanned && entry.amountType === "VARIABLE";
+	const amountLabel = isVariablePlanned
+		? "—"
+		: isIncome
+			? `+${formatCurrency(entry.price)}`
+			: formatCurrency(entry.price);
+
+	const handleLayout = useCallback(
+		(event: LayoutChangeEvent) => {
+			onRowLayout(entryKey, event.nativeEvent.layout.y, groupKey);
+		},
+		[entryKey, groupKey, onRowLayout],
+	);
+
+	const handlePress = useCallback(() => {
+		onPress(entry);
+	}, [entry, onPress]);
+
+	return (
+		<TouchableOpacityBox
+			accessibilityRole="button"
+			activeOpacity={0.85}
+			alignItems="center"
+			backgroundColor="surface"
+			borderRadius="s16"
+			flexDirection="row"
+			gap="s10"
+			onLayout={handleLayout}
+			onPress={handlePress}
+			paddingHorizontal="s12"
+			paddingVertical="s10"
+			style={{
+				borderColor: isHighlighted
+					? theme.colors.success
+					: isPlanned
+						? PLANNED_ACCENT
+						: theme.colors.border,
+				borderWidth: isHighlighted || isPlanned ? 2 : 1,
+				marginVertical: isHighlighted ? HIGHLIGHT_MARGIN : 0,
+				opacity: isPlanned ? 0.92 : 1,
+			}}
+		>
+			<Box
+				alignItems="center"
+				borderRadius="s50"
+				height={AVATAR_SIZE}
+				justifyContent="center"
+				style={{
+					backgroundColor: isPlanned ? PLANNED_ACCENT : avatarColor,
+				}}
+				width={AVATAR_SIZE}
+			>
+				<Text color="white" fontWeight="bold" preset="body_14/16">
+					{initial}
+				</Text>
+			</Box>
+
+			<Box flex={1} gap="s2">
+				<Text
+					color="textPrimary"
+					fontWeight="semibold"
+					numberOfLines={1}
+					preset="body_14/20"
+				>
+					{entry.title}
+				</Text>
+				<Text
+					color="textSecondary"
+					fontWeight="regular"
+					numberOfLines={1}
+					preset="body_12/14"
+				>
+					{isPlanned
+						? `Pendente · ${category}`
+						: showDateInSubtitle
+							? `${category} · ${formatEntryDate(entry.spentDate)}`
+							: category}
+				</Text>
+			</Box>
+
+			<Box alignItems="center" flexDirection="row" gap="s4">
+				<Text
+					color={isIncome ? undefined : "textPrimary"}
+					fontWeight="bold"
+					preset="body_14/20"
+					style={isIncome ? { color: "#3B82F6" } : undefined}
+				>
+					{amountLabel}
+				</Text>
+				<Icon
+					color="neutral__06"
+					icon="ChevronRight"
+					size={CHEVRON_SIZE}
+					strokeWidth={ICON_STROKE_WIDTH}
+				/>
+			</Box>
+		</TouchableOpacityBox>
+	);
+});
+
 export const RecentEntriesSection = memo(function RecentEntriesSection({
 	entries,
 	categories,
@@ -224,29 +351,50 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 		}, [onEntriesUpdated]),
 	);
 
-	const openEntry = (entry: MonthlyCostItem) => {
-		shouldRefreshOnFocusRef.current = true;
-		if (entry.status === "PLANNED") {
-			navigation.navigate("confirmTransaction", { entry, month, year });
-			return;
-		}
-		navigation.navigate("entrySummary", { entry });
-	};
+	const openEntry = useCallback(
+		(entry: MonthlyCostItem) => {
+			shouldRefreshOnFocusRef.current = true;
+			if (entry.status === "PLANNED") {
+				navigation.navigate("confirmTransaction", { entry, month, year });
+				return;
+			}
+			navigation.navigate("entrySummary", { entry });
+		},
+		[month, navigation, year],
+	);
 
-	const handleSelectSort = (option: SortOption) => {
+	const handleRowLayout = useCallback(
+		(key: string, y: number, groupKey: string | null) => {
+			rowOffsetsRef.current[key] = { y, groupKey };
+		},
+		[],
+	);
+
+	const handleCloseFilterMenu = useCallback(() => {
+		setIsFilterMenuOpen(false);
+	}, []);
+
+	const handleCloseSortMenu = useCallback(() => {
 		setIsSortMenuOpen(false);
+	}, []);
 
-		if (option === sortBy) {
-			return;
-		}
+	const handleSelectSort = useCallback(
+		(option: SortOption) => {
+			setIsSortMenuOpen(false);
 
-		setSortBy(option);
-	};
+			if (option === sortBy) {
+				return;
+			}
 
-	const handleSelectCategoryFilter = (category: string | null) => {
+			setSortBy(option);
+		},
+		[sortBy],
+	);
+
+	const handleSelectCategoryFilter = useCallback((category: string | null) => {
 		setIsFilterMenuOpen(false);
 		setCategoryFilter(category);
-	};
+	}, []);
 
 	const toggleSearch = () => {
 		setIsSearchOpen((current) => {
@@ -341,102 +489,20 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 	) => {
 		const category = entry.tags[0]?.trim() || "Outros";
 		const color = getCategoryColor(category, colorScope);
-		const initial = entry.title.trim().charAt(0).toUpperCase() || "?";
-		const isHighlighted = highlightedKey === key;
-		const isIncome = entry.type === "INCOME";
-		const isPlanned = entry.status === "PLANNED";
-		const isVariablePlanned = isPlanned && entry.amountType === "VARIABLE";
-		const amountLabel = isVariablePlanned
-			? "—"
-			: isIncome
-				? `+${formatCurrency(entry.price)}`
-				: formatCurrency(entry.price);
 
 		return (
-			<TouchableOpacityBox
+			<EntryCard
+				avatarColor={color}
+				entry={entry}
+				entryKey={key}
+				formatCurrency={formatCurrency}
+				groupKey={groupKey}
+				isHighlighted={highlightedKey === key}
 				key={key}
-				accessibilityRole="button"
-				activeOpacity={0.85}
-				alignItems="center"
-				backgroundColor="surface"
-				borderRadius="s16"
-				flexDirection="row"
-				gap="s10"
-				onLayout={(event: LayoutChangeEvent) => {
-					rowOffsetsRef.current[key] = {
-						y: event.nativeEvent.layout.y,
-						groupKey,
-					};
-				}}
-				onPress={() => openEntry(entry)}
-				paddingHorizontal="s12"
-				paddingVertical="s10"
-				style={{
-					borderColor: isHighlighted
-						? theme.colors.success
-						: isPlanned
-							? PLANNED_ACCENT
-							: theme.colors.border,
-					borderWidth: isHighlighted || isPlanned ? 2 : 1,
-					marginVertical: isHighlighted ? HIGHLIGHT_MARGIN : 0,
-					opacity: isPlanned ? 0.92 : 1,
-				}}
-			>
-				<Box
-					alignItems="center"
-					borderRadius="s50"
-					height={AVATAR_SIZE}
-					justifyContent="center"
-					style={{
-						backgroundColor: isPlanned ? PLANNED_ACCENT : color,
-					}}
-					width={AVATAR_SIZE}
-				>
-					<Text color="white" fontWeight="bold" preset="body_14/16">
-						{initial}
-					</Text>
-				</Box>
-
-				<Box flex={1} gap="s2">
-					<Text
-						color="textPrimary"
-						fontWeight="semibold"
-						numberOfLines={1}
-						preset="body_14/20"
-					>
-						{entry.title}
-					</Text>
-					<Text
-						color="textSecondary"
-						fontWeight="regular"
-						numberOfLines={1}
-						preset="body_12/14"
-					>
-						{isPlanned
-							? `Pendente · ${category}`
-							: showDateInSubtitle
-								? `${category} · ${formatEntryDate(entry.spentDate)}`
-								: category}
-					</Text>
-				</Box>
-
-				<Box alignItems="center" flexDirection="row" gap="s4">
-					<Text
-						color={isIncome ? undefined : "textPrimary"}
-						fontWeight="bold"
-						preset="body_14/20"
-						style={isIncome ? { color: "#3B82F6" } : undefined}
-					>
-						{amountLabel}
-					</Text>
-					<Icon
-						color="neutral__06"
-						icon="ChevronRight"
-						size={CHEVRON_SIZE}
-						strokeWidth={ICON_STROKE_WIDTH}
-					/>
-				</Box>
-			</TouchableOpacityBox>
+				onPress={openEntry}
+				onRowLayout={handleRowLayout}
+				showDateInSubtitle={showDateInSubtitle}
+			/>
 		);
 	};
 
@@ -701,14 +767,14 @@ export const RecentEntriesSection = memo(function RecentEntriesSection({
 
 			<FilterEntriesModal
 				categories={filterCategories}
-				onClose={() => setIsFilterMenuOpen(false)}
+				onClose={handleCloseFilterMenu}
 				onSelect={handleSelectCategoryFilter}
 				selectedCategory={categoryFilter}
 				visible={isFilterMenuOpen}
 			/>
 
 			<SortEntriesModal
-				onClose={() => setIsSortMenuOpen(false)}
+				onClose={handleCloseSortMenu}
 				onSelect={handleSelectSort}
 				selected={sortBy}
 				visible={isSortMenuOpen}

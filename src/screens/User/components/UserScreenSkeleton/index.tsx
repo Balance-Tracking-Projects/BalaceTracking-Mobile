@@ -1,5 +1,5 @@
 import { Box } from "@components/Box";
-import { SkeletonBlock } from "@components/SkeletonBlock";
+import { SkeletonBlock, SkeletonGroup } from "@components/SkeletonBlock";
 import { theme } from "@theme/theme";
 
 function SettingsSectionSkeleton({ rows = 2 }: { rows?: number }) {
@@ -69,25 +69,29 @@ function CategoriesCardSkeleton() {
 
 export function UserHeaderSkeleton() {
 	return (
-		<Box alignItems="center" gap="s8" width="100%">
-			<SkeletonBlock
-				borderRadius={theme.borderRadii.s50}
-				color="whiteSubtle"
-				height={theme.spacing.s64}
-				width={theme.spacing.s64}
-			/>
-			<SkeletonBlock color="whiteSubtle" height={14} width={220} />
-		</Box>
+		<SkeletonGroup>
+			<Box alignItems="center" gap="s8" width="100%">
+				<SkeletonBlock
+					borderRadius={theme.borderRadii.s50}
+					color="whiteSubtle"
+					height={theme.spacing.s64}
+					width={theme.spacing.s64}
+				/>
+				<SkeletonBlock color="whiteSubtle" height={14} width={220} />
+			</Box>
+		</SkeletonGroup>
 	);
 }
 
 export function UserScreenSkeleton() {
 	return (
-		<Box gap="s20">
-			<SettingsSectionSkeleton rows={2} />
-			<SettingsSectionSkeleton rows={2} />
-			<CategoriesCardSkeleton />
-			<SettingsSectionSkeleton rows={2} />
-		</Box>
+		<SkeletonGroup>
+			<Box gap="s20">
+				<SettingsSectionSkeleton rows={2} />
+				<SettingsSectionSkeleton rows={2} />
+				<CategoriesCardSkeleton />
+				<SettingsSectionSkeleton rows={2} />
+			</Box>
+		</SkeletonGroup>
 	);
 }

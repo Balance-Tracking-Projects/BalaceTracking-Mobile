@@ -1,27 +1,29 @@
-import { memo, useEffect } from "react";
-import { useWindowDimensions } from "react-native";
-import {
-	setAudioModeAsync,
-	useAudioPlayer,
-	useAudioPlayerStatus,
-} from "expo-audio";
+import { memo, useCallback } from "react";
+import { Dimensions, StyleSheet, View } from "react-native";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Icon } from "@components/Icon";
 import { Text } from "@components/Text";
 import { theme } from "@theme/theme";
 
-import { useChatAudioPlayback } from "../ChatAudioPlaybackContext";
+import {
+	chatAudioPlaybackStore,
+	toggleAudioPlayback,
+} from "../ChatAudioPlaybackContext";
 
 const PLAY_SIZE = theme.spacing.s36;
 const PLAY_ICON_SIZE = theme.spacing.s20;
 const PROGRESS_DOT_SIZE = theme.spacing.s10;
 const WAVEFORM_ROW_HEIGHT = theme.spacing.s28;
 const BUBBLE_WIDTH_RATIO = 0.78;
+const BUBBLE_WIDTH = Math.round(
+	Dimensions.get("window").width * BUBBLE_WIDTH_RATIO,
+);
 const WAVEFORM_HEIGHTS = [
 	6, 10, 16, 22, 14, 8, 18, 24, 12, 20, 28, 16, 10, 22, 18, 8, 14, 26, 20, 12, 18,
 	24, 10, 16, 22, 14, 8, 12,
 ];
+const WAVEFORM_DENOMINATOR = Math.max(WAVEFORM_HEIGHTS.length - 1, 1);
 
 type ChatAudioBubbleProps = {
 	messageId: string;
@@ -46,74 +48,37 @@ export const ChatAudioBubble = memo(function ChatAudioBubble({
 	durationMillis = 0,
 	compact = false,
 }: ChatAudioBubbleProps) {
-	const { width: windowWidth } = useWindowDimensions();
-	const bubbleWidth = compact
-		? undefined
-		: Math.round(windowWidth * BUBBLE_WIDTH_RATIO);
-	const { activeMessageId, setActiveMessageId } = useChatAudioPlayback();
-
-	const player = useAudioPlayer({ uri: audioUri }, { updateInterval: 200 });
-	const status = useAudioPlayerStatus(player);
+	const isActive = chatAudioPlaybackStore(
+		(state) => state.activeMessageId === messageId,
+	);
+	const isPlaying = chatAudioPlaybackStore(
+		(state) => state.activeMessageId === messageId && state.isPlaying,
+	);
+	const currentTime = chatAudioPlaybackStore((state) =>
+		state.activeMessageId === messageId ? state.currentTime : 0,
+	);
+	const activeDuration = chatAudioPlaybackStore((state) =>
+		state.activeMessageId === messageId ? state.duration : 0,
+	);
 
 	const fallbackDurationSeconds = durationMillis / 1000;
 	const durationSeconds =
-		status.duration > 0 ? status.duration : fallbackDurationSeconds;
+		isActive && activeDuration > 0
+			? activeDuration
+			: fallbackDurationSeconds;
 	const progress =
 		durationSeconds > 0
-			? Math.min(1, Math.max(0, status.currentTime / durationSeconds))
+			? Math.min(1, Math.max(0, currentTime / durationSeconds))
 			: 0;
-	const isPlaying = status.playing;
-	const currentTimeLabel = formatPlaybackTime(status.currentTime);
+	const currentTimeLabel = formatPlaybackTime(currentTime);
 	const resolvedDurationLabel =
 		durationSeconds > 0
 			? formatPlaybackTime(durationSeconds)
 			: durationLabel;
 
-	useEffect(() => {
-		if (activeMessageId !== messageId && status.playing) {
-			player.pause();
-		}
-	}, [activeMessageId, messageId, player, status.playing]);
-
-	useEffect(() => {
-		if (!status.didJustFinish) {
-			return;
-		}
-
-		void player.seekTo(0);
-		setActiveMessageId(null);
-	}, [player, setActiveMessageId, status.didJustFinish]);
-
-	const handleTogglePlayback = async () => {
-		try {
-			await setAudioModeAsync({
-				allowsRecording: false,
-				playsInSilentMode: true,
-			});
-
-			if (isPlaying) {
-				player.pause();
-				setActiveMessageId(null);
-				return;
-			}
-
-			if (status.currentTime > 0 && status.didJustFinish) {
-				await player.seekTo(0);
-			}
-
-			if (
-				durationSeconds > 0 &&
-				status.currentTime >= durationSeconds - 0.05
-			) {
-				await player.seekTo(0);
-			}
-
-			setActiveMessageId(messageId);
-			player.play();
-		} catch {
-			setActiveMessageId(null);
-		}
-	};
+	const handleTogglePlayback = useCallback(() => {
+		void toggleAudioPlayback(messageId, audioUri, fallbackDurationSeconds);
+	}, [audioUri, fallbackDurationSeconds, messageId]);
 
 	return (
 		<Box
@@ -124,7 +89,7 @@ export const ChatAudioBubble = memo(function ChatAudioBubble({
 			gap="s12"
 			paddingHorizontal="s12"
 			paddingVertical="s12"
-			style={bubbleWidth ? { width: bubbleWidth } : { minWidth: 0 }}
+			style={compact ? styles.compactContainer : styles.bubbleContainer}
 		>
 			<TouchableOpacityBox
 				accessibilityLabel={isPlaying ? "Pausar áudio" : "Reproduzir áudio"}
@@ -135,9 +100,7 @@ export const ChatAudioBubble = memo(function ChatAudioBubble({
 				borderRadius="s50"
 				height={PLAY_SIZE}
 				justifyContent="center"
-				onPress={() => {
-					void handleTogglePlayback();
-				}}
+				onPress={handleTogglePlayback}
 				width={PLAY_SIZE}
 			>
 				<Icon
@@ -148,48 +111,35 @@ export const ChatAudioBubble = memo(function ChatAudioBubble({
 				/>
 			</TouchableOpacityBox>
 
-			<Box flex={1} gap="s6" style={{ minWidth: 0 }}>
-				<Box height={WAVEFORM_ROW_HEIGHT} justifyContent="center" overflow="hidden">
-					<Box alignItems="center" flexDirection="row" height="100%" paddingRight="s4">
+			<Box flex={1} gap="s6" style={styles.contentColumn}>
+				<View style={styles.waveformContainer}>
+					<View style={styles.waveformRow}>
 						{WAVEFORM_HEIGHTS.map((height, index) => {
-							const barProgress =
-								index / Math.max(WAVEFORM_HEIGHTS.length - 1, 1);
+							const barProgress = index / WAVEFORM_DENOMINATOR;
 							const isPlayed = barProgress <= progress;
 
 							return (
-								<Box
-									alignItems="center"
-									flex={1}
-									height="100%"
-									justifyContent="center"
-									key={`wave-${index}`}
-								>
-									<Box
-										backgroundColor={isPlayed ? "primaryMuted" : "whiteMuted"}
-										borderRadius="s2"
-										height={height}
-										opacity={isPlayed ? 1 : 0.4}
-										width={2}
+								<View key={`wave-${index}`} style={styles.waveSlot}>
+									<View
+										style={[
+											styles.waveBar,
+											{ height },
+											isPlayed ? styles.waveBarPlayed : styles.waveBarIdle,
+										]}
 									/>
-								</Box>
+								</View>
 							);
 						})}
-					</Box>
+					</View>
 
-					<Box
-						backgroundColor="primary"
-						borderRadius="s50"
-						height={PROGRESS_DOT_SIZE}
+					<View
 						pointerEvents="none"
-						style={{
-							left: `${progress * 100}%`,
-							marginLeft: -PROGRESS_DOT_SIZE / 2,
-							position: "absolute",
-							top: (WAVEFORM_ROW_HEIGHT - PROGRESS_DOT_SIZE) / 2,
-						}}
-						width={PROGRESS_DOT_SIZE}
+						style={[
+							styles.progressDot,
+							{ left: `${progress * 100}%` },
+						]}
 					/>
-				</Box>
+				</View>
 
 				<Box flexDirection="row" justifyContent="space-between">
 					<Text color="whiteMuted" fontWeight="regular" preset="body_12/14">
@@ -202,4 +152,54 @@ export const ChatAudioBubble = memo(function ChatAudioBubble({
 			</Box>
 		</Box>
 	);
+});
+
+const styles = StyleSheet.create({
+	bubbleContainer: {
+		width: BUBBLE_WIDTH,
+	},
+	compactContainer: {
+		minWidth: 0,
+	},
+	contentColumn: {
+		minWidth: 0,
+	},
+	waveformContainer: {
+		height: WAVEFORM_ROW_HEIGHT,
+		justifyContent: "center",
+		overflow: "hidden",
+	},
+	waveformRow: {
+		alignItems: "center",
+		flexDirection: "row",
+		height: "100%",
+		paddingRight: theme.spacing.s4,
+	},
+	waveSlot: {
+		alignItems: "center",
+		flex: 1,
+		height: "100%",
+		justifyContent: "center",
+	},
+	waveBar: {
+		borderRadius: theme.borderRadii.s2,
+		width: 2,
+	},
+	waveBarPlayed: {
+		backgroundColor: theme.colors.primaryMuted,
+		opacity: 1,
+	},
+	waveBarIdle: {
+		backgroundColor: theme.colors.whiteMuted,
+		opacity: 0.4,
+	},
+	progressDot: {
+		backgroundColor: theme.colors.primary,
+		borderRadius: theme.borderRadii.s50,
+		height: PROGRESS_DOT_SIZE,
+		marginLeft: -PROGRESS_DOT_SIZE / 2,
+		position: "absolute",
+		top: (WAVEFORM_ROW_HEIGHT - PROGRESS_DOT_SIZE) / 2,
+		width: PROGRESS_DOT_SIZE,
+	},
 });

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import { StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 import {
 	KeyboardAwareScrollView,
@@ -42,6 +42,7 @@ export function KeyboardScreen({
 }: KeyboardScreenProps) {
 	const insets = useSafeAreaInsets();
 	const { progress } = useReanimatedKeyboardAnimation();
+	const footerHeightRef = useRef(0);
 	const [footerHeight, setFooterHeight] = React.useState(0);
 
 	const closedPadding = Math.max(insets.bottom, FOOTER_PADDING_CLOSED_MIN);
@@ -62,7 +63,11 @@ export function KeyboardScreen({
 			<View style={styles.content}>
 				<KeyboardAwareScrollView
 					testID={testID}
-					bottomOffset={bottomOffset + footerHeight}
+					bottomOffset={
+						footer
+							? bottomOffset + footerHeight + FOOTER_PADDING_OPENED
+							: bottomOffset
+					}
 					contentContainerStyle={[{ flexGrow: 1 }, contentContainerStyle]}
 					extraKeyboardSpace={extraKeyboardSpace}
 					keyboardDismissMode="interactive"
@@ -81,13 +86,18 @@ export function KeyboardScreen({
 
 			{footer ? (
 				<KeyboardStickyView style={styles.footer}>
-					<Animated.View
-						onLayout={(event) =>
-							setFooterHeight(event.nativeEvent.layout.height)
-						}
-						style={footerStyle}
-					>
-						<Box>{footer}</Box>
+					<Animated.View style={footerStyle}>
+						<Box
+							onLayout={(event) => {
+								const nextHeight = Math.round(event.nativeEvent.layout.height);
+								if (nextHeight !== footerHeightRef.current) {
+									footerHeightRef.current = nextHeight;
+									setFooterHeight(nextHeight);
+								}
+							}}
+						>
+							{footer}
+						</Box>
 					</Animated.View>
 				</KeyboardStickyView>
 			) : null}
@@ -100,7 +110,11 @@ const styles = StyleSheet.create({
 		flex: 1,
 	},
 	overlay: {
-		...StyleSheet.absoluteFillObject,
+		bottom: 0,
+		left: 0,
+		position: "absolute",
+		right: 0,
+		top: 0,
 		zIndex: 1,
 	},
 	footer: {

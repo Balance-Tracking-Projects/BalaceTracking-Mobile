@@ -36,6 +36,7 @@ export const CONTAS_DUE_NOTIFICATION_BODY =
 
 let inFlightContasSync: Promise<void> | null = null;
 let contasSyncQueue: Promise<void> = Promise.resolve();
+let contasChannelEnsured = false;
 
 function formatDateKey(date: Date): string {
 	const year = date.getFullYear();
@@ -66,7 +67,7 @@ export function extractPaidRecurringIds(
 }
 
 export async function ensureContasDueNotificationChannel(): Promise<void> {
-	if (Platform.OS !== "android") {
+	if (Platform.OS !== "android" || contasChannelEnsured) {
 		return;
 	}
 
@@ -84,6 +85,7 @@ export async function ensureContasDueNotificationChannel(): Promise<void> {
 		vibrationPattern: [0, 250, 250, 250],
 		lightColor: "#356B7D",
 	});
+	contasChannelEnsured = true;
 }
 
 export function collectPendingDueDates(

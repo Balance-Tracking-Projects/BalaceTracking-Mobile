@@ -76,9 +76,13 @@ export function GastosSession() {
 
 	useEffect(() => {
 		const onShow = (event: { endCoordinates?: { height?: number } }) => {
+			if (tabPageStore.getState().activePage !== "gastos") {
+				return;
+			}
 			setKeyboardHeight(event.endCoordinates?.height ?? 0);
 		};
-		const onHide = () => setKeyboardHeight(0);
+		const onHide = () =>
+			setKeyboardHeight((current) => (current === 0 ? current : 0));
 
 		const showSub = Keyboard.addListener("keyboardWillShow", onShow);
 		const hideSub = Keyboard.addListener("keyboardWillHide", onHide);
@@ -136,11 +140,12 @@ export function GastosSession() {
 			}
 
 			setSelectedDay(null);
-			void reloadRef.current({ background: true });
-
 			if (shouldReloadBudgetOnFocusRef.current) {
 				shouldReloadBudgetOnFocusRef.current = false;
+				void reloadRef.current({ background: true });
 				void reloadBudgetRef.current();
+			} else {
+				void reloadRef.current({ background: true, minStaleMs: 30_000 });
 			}
 		});
 

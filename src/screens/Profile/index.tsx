@@ -1,10 +1,10 @@
 import { useNavigation } from "@react-navigation/native";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, ScrollView } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Box, TouchableOpacityBox } from "@components/Box";
 import { Header } from "@components/Header";
 import { Icon } from "@components/Icon";
-import { KeyboardScreen } from "@components/KeyboardScreen";
 import { ScreenBackground } from "@components/ScreenBackground";
 import { Text } from "@components/Text";
 import { useProfileBiometric } from "@hooks/useProfileBiometric";
@@ -17,6 +17,7 @@ const ICON_STROKE_WIDTH = 2;
 
 export function Profile() {
 	const navigation = useNavigation<TAppStackNavigationProp>();
+	const insets = useSafeAreaInsets();
 	const name = userStore((state) => state.name);
 	const firstName = userStore((state) => state.firstName);
 	const email = userStore((state) => state.email);
@@ -39,8 +40,15 @@ export function Profile() {
 	return (
 		<ScreenBackground variant="light">
 			<Header onGoBack={() => navigation.goBack()} variant="goBack" />
-			<KeyboardScreen testID="profile-keyboard-screen">
-				<Box gap="s20" paddingBottom="s32" paddingHorizontal="s24" paddingTop="s16">
+			<ScrollView
+				contentContainerStyle={{
+					flexGrow: 1,
+					paddingBottom: Math.max(insets.bottom, theme.spacing.s32),
+				}}
+				showsVerticalScrollIndicator={false}
+				testID="profile-keyboard-screen"
+			>
+				<Box gap="s20" paddingHorizontal="s24" paddingTop="s16">
 					<Box>
 						<Text color="textPrimary" fontWeight="bold" preset="headline_24/32">
 							Perfil
@@ -177,6 +185,34 @@ export function Profile() {
 									/>
 								)}
 							</TouchableOpacityBox>
+
+							<Box backgroundColor="border" height={1} marginHorizontal="s16" />
+
+							<TouchableOpacityBox
+								accessibilityLabel="Dispositivos"
+								accessibilityRole="button"
+								activeOpacity={0.85}
+								alignItems="center"
+								flexDirection="row"
+								justifyContent="space-between"
+								onPress={() => navigation.navigate("devices")}
+								paddingHorizontal="s16"
+								paddingVertical="s14"
+							>
+								<Text
+									color="textPrimary"
+									fontWeight="medium"
+									preset="body_14/20"
+								>
+									Dispositivos
+								</Text>
+								<Icon
+									color="neutral__06"
+									icon="ChevronRight"
+									size={ROW_ICON_SIZE}
+									strokeWidth={ICON_STROKE_WIDTH}
+								/>
+							</TouchableOpacityBox>
 						</Box>
 
 						{biometricErrorMessage ? (
@@ -204,7 +240,7 @@ export function Profile() {
 						) : null}
 					</Box>
 				</Box>
-			</KeyboardScreen>
+			</ScrollView>
 		</ScreenBackground>
 	);
 }

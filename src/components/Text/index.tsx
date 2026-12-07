@@ -84,8 +84,15 @@ export const fontSizeMapper: Record<TextPreset, TextStyle> = {
 	"tag_12/16": { fontSize: 12, lineHeight: 16 },
 };
 
+const RESOLVED_FONT_FAMILY: Record<FontWeight, string> = {
+	regular: Platform.select(fontFamilyByWeight.regular) as string,
+	medium: Platform.select(fontFamilyByWeight.medium) as string,
+	semibold: Platform.select(fontFamilyByWeight.semibold) as string,
+	bold: Platform.select(fontFamilyByWeight.bold) as string,
+};
+
 export function getFontFamily(fontWeight: FontWeight) {
-	return Platform.select(fontFamilyByWeight[fontWeight]) as string;
+	return RESOLVED_FONT_FAMILY[fontWeight];
 }
 
 const RestyleText = createText<Theme>();

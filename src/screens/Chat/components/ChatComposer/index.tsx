@@ -1,7 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, type TextInput } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
+	cancelAnimation,
+	Easing,
 	useAnimatedStyle,
 	useSharedValue,
 	withRepeat,
@@ -31,6 +33,7 @@ const SLIDE_CANCEL_THRESHOLD = 90;
 const SLIDE_CANCEL_MAX_DRAG = 110;
 const DEFAULT_MAX_RECORDING_DURATION_MS = 10_000;
 const NEAR_LIMIT_MS = 8_000;
+const RECORDING_DISPLAY_TICK_MS = 250;
 
 function formatRecordingTime(durationMillis: number): string {
 	const totalSeconds = Math.max(0, Math.floor(durationMillis / 1000));
@@ -56,13 +59,16 @@ function buildQuickExpenseDraft(title: string): {
 	};
 }
 
+export type ExternalDraftRequest = {
+	id: number;
+	text: string;
+};
+
 type ChatComposerProps = {
-	value: string;
 	suggestions?: TransactionSuggestion[];
 	pendingAudio?: PendingChatAudio | null;
-	onChangeText: (text: string) => void;
-	onSelectSuggestion: (title: string) => void;
-	onSend: () => void;
+	externalDraft?: ExternalDraftRequest | null;
+	onSend: (text: string) => void;
 	onStartRecording: () => void;
 	onStopRecording: () => void;
 	onCancelRecording: () => void;
@@ -70,7 +76,6 @@ type ChatComposerProps = {
 	onDiscardPendingAudio: () => void;
 	onSendPendingAudio: () => void;
 	isRecording?: boolean;
-	recordingDurationMs?: number;
 	maxRecordingDurationMs?: number;
 	maxDurationReached?: boolean;
 	isSubmitting?: boolean;
@@ -79,11 +84,9 @@ type ChatComposerProps = {
 };
 
 export const ChatComposer = memo(function ChatComposer({
-	value,
 	suggestions = [],
 	pendingAudio = null,
-	onChangeText,
-	onSelectSuggestion,
+	externalDraft = null,
 	onSend,
 	onStartRecording,
 	onStopRecording,
@@ -92,13 +95,14 @@ export const ChatComposer = memo(function ChatComposer({
 	onDiscardPendingAudio,
 	onSendPendingAudio,
 	isRecording = false,
-	recordingDurationMs = 0,
 	maxRecordingDurationMs = DEFAULT_MAX_RECORDING_DURATION_MS,
 	maxDurationReached = false,
 	isSubmitting = false,
 	isSubmittingAudio = false,
 	focusTrigger = 0,
 }: ChatComposerProps) {
+	const [draft, setDraft] = useState("");
+	const [recordingDurationMs, setRecordingDurationMs] = useState(0);
 	const inputRef = useRef<TextInput>(null);
 	const holdActiveRef = useRef(false);
 	const pressStartTimeRef = useRef(0);
@@ -112,14 +116,23 @@ export const ChatComposer = memo(function ChatComposer({
 	const micTranslateX = useSharedValue(0);
 	const slideProgress = useSharedValue(0);
 	const recordingDotOpacity = useSharedValue(1);
+	const recordingProgress = useSharedValue(0);
 	const trashScale = useSharedValue(1);
 	const trashOpacity = useSharedValue(1);
 
-	const hasText = value.trim().length > 0;
+	const hasText = draft.trim().length > 0;
 	const actionDisabled = isSubmitting;
 	const showPendingAudio = Boolean(pendingAudio);
 	const isProcessingAudio = isSubmittingAudio;
 	const isMicMode = !showPendingAudio && !hasText;
+
+	useEffect(() => {
+		if (!externalDraft) {
+			return;
+		}
+		setSelection(undefined);
+		setDraft(externalDraft.text);
+	}, [externalDraft]);
 
 	useEffect(() => {
 		if (!focusTrigger) {
@@ -130,21 +143,31 @@ export const ChatComposer = memo(function ChatComposer({
 		});
 	}, [focusTrigger]);
 
-	const handleSelectSuggestion = (title: string) => {
+	const handleSelectSuggestion = useCallback((title: string) => {
 		const { text, selection: nextSelection } = buildQuickExpenseDraft(title);
-		onSelectSuggestion(text);
+		setDraft(text);
 		setSelection(nextSelection);
 		requestAnimationFrame(() => {
 			inputRef.current?.focus();
 			setSelection(nextSelection);
 			setTimeout(() => setSelection(undefined), 80);
 		});
-	};
+	}, []);
 
-	const handleChangeText = (text: string) => {
+	const handleChangeText = useCallback((text: string) => {
 		setSelection(undefined);
-		onChangeText(text);
-	};
+		setDraft(text);
+	}, []);
+
+	const handleSendText = useCallback(() => {
+		const trimmed = draft.trim();
+		if (!trimmed || actionDisabled) {
+			return;
+		}
+		setSelection(undefined);
+		setDraft("");
+		onSend(trimmed);
+	}, [actionDisabled, draft, onSend]);
 
 	const actionIcon: IconName = showPendingAudio
 		? "Send"
@@ -184,36 +207,64 @@ export const ChatComposer = memo(function ChatComposer({
 		opacity: recordingDotOpacity.value,
 	}));
 
+	const recordingBarStyle = useAnimatedStyle(() => ({
+		width: `${recordingProgress.value * 100}%`,
+	}));
+
 	const trashAnimatedStyle = useAnimatedStyle(() => ({
 		opacity: trashOpacity.value,
 		transform: [{ scale: trashScale.value }],
 	}));
 
 	useEffect(() => {
-		if (isRecording) {
-			micScale.value = withTiming(RECORDING_SCALE, { duration: 140 });
-			recordingDotOpacity.value = withRepeat(
-				withSequence(
-					withTiming(0.3, { duration: 550 }),
-					withTiming(1, { duration: 550 }),
-				),
-				-1,
-				false,
-			);
+		if (!isRecording) {
+			holdActiveRef.current = false;
+			setIsLockedRecording(false);
+			setRecordingDurationMs(0);
+			micScale.value = withTiming(1, { duration: 140 });
+			micTranslateX.value = withTiming(0, { duration: 140 });
+			slideProgress.value = withTiming(0, { duration: 140 });
+			cancelAnimation(recordingDotOpacity);
+			cancelAnimation(recordingProgress);
+			recordingDotOpacity.value = 1;
+			recordingProgress.value = 0;
 			return;
 		}
 
-		holdActiveRef.current = false;
-		setIsLockedRecording(false);
-		micScale.value = withTiming(1, { duration: 140 });
-		micTranslateX.value = withTiming(0, { duration: 140 });
-		slideProgress.value = withTiming(0, { duration: 140 });
-		recordingDotOpacity.value = 1;
+		const startedAt = Date.now();
+		setRecordingDurationMs(0);
+		micScale.value = withTiming(RECORDING_SCALE, { duration: 140 });
+		recordingDotOpacity.value = withRepeat(
+			withSequence(
+				withTiming(0.3, { duration: 550 }),
+				withTiming(1, { duration: 550 }),
+			),
+			-1,
+			false,
+		);
+		recordingProgress.value = 0;
+		recordingProgress.value = withTiming(1, {
+			duration: maxRecordingDurationMs,
+			easing: Easing.linear,
+		});
+
+		const intervalId = setInterval(() => {
+			const elapsed = Math.min(maxRecordingDurationMs, Date.now() - startedAt);
+			setRecordingDurationMs(elapsed);
+		}, RECORDING_DISPLAY_TICK_MS);
+
+		return () => {
+			clearInterval(intervalId);
+			cancelAnimation(recordingDotOpacity);
+			cancelAnimation(recordingProgress);
+		};
 	}, [
 		isRecording,
+		maxRecordingDurationMs,
 		micScale,
 		micTranslateX,
 		recordingDotOpacity,
+		recordingProgress,
 		slideProgress,
 	]);
 
@@ -322,7 +373,7 @@ export const ChatComposer = memo(function ChatComposer({
 		}
 
 		if (hasText) {
-			onSend();
+			handleSendText();
 		}
 	};
 
@@ -350,10 +401,6 @@ export const ChatComposer = memo(function ChatComposer({
 	};
 
 	const isNearLimit = recordingDurationMs >= NEAR_LIMIT_MS;
-	const progressPercent = Math.min(
-		100,
-		Math.max(0, (recordingDurationMs / maxRecordingDurationMs) * 100),
-	);
 	const currentRecordingLabel = formatRecordingTime(recordingDurationMs);
 	const maxRecordingLabel = formatRecordingTime(maxRecordingDurationMs);
 	const showSuggestions =
@@ -606,11 +653,17 @@ export const ChatComposer = memo(function ChatComposer({
 										height={2}
 										overflow="hidden"
 									>
-										<Box
-											backgroundColor={isNearLimit ? "error" : "primaryMuted"}
-											borderRadius="s2"
-											height="100%"
-											style={{ width: `${progressPercent}%` }}
+										<Animated.View
+											style={[
+												{
+													backgroundColor: isNearLimit
+														? theme.colors.error
+														: theme.colors.primaryMuted,
+													borderRadius: theme.borderRadii.s2,
+													height: "100%",
+												},
+												recordingBarStyle,
+											]}
 										/>
 									</Box>
 								</Box>
@@ -623,13 +676,13 @@ export const ChatComposer = memo(function ChatComposer({
 										fontFamily={INPUT_FONT_FAMILY}
 										fontSize={INPUT_PRESET.fontSize}
 										onChangeText={handleChangeText}
-										onSubmitEditing={hasText ? onSend : undefined}
+										onSubmitEditing={hasText ? handleSendText : undefined}
 										placeholder="Digite sua mensagem..."
 										placeholderTextColor={theme.colors.neutral__06}
 										returnKeyType="send"
 										selection={selection}
 										selectionColor={theme.colors.primary}
-										value={value}
+										value={draft}
 									/>
 								</Box>
 							)}
