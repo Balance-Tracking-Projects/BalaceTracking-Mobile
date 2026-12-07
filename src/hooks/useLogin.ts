@@ -5,6 +5,7 @@ import { setAccessToken } from "@services/api";
 import { userService } from "@services/user.service";
 import { loginStore } from "@store/loginStore";
 import { pendingBiometricStore } from "@store/pendingBiometricStore";
+import { sessionCredentialsStore } from "@store/sessionCredentialsStore";
 import { sessionStore } from "@store/sessionStore";
 import { tabPageStore } from "@store/tabPageStore";
 import { userStore } from "@store/userStore";
@@ -99,6 +100,18 @@ export function useLogin() {
 				await lastLoginEmailStorage.save(loginEmail.trim());
 				biometricRequestedRef.current = true;
 				biometricCancelledRef.current = true;
+
+				if (result.requiresPasswordChange) {
+					pendingBiometricStore.getState().clearPending();
+					sessionCredentialsStore.getState().clear();
+					resetLogin();
+					sessionStore.getState().signIn("forceChangePassword");
+					return;
+				}
+
+				sessionCredentialsStore
+					.getState()
+					.setCredentials(loginEmail, loginPassword);
 
 				const shouldAskBiometric =
 					source === "password" &&

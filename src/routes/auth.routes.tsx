@@ -2,6 +2,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import { CreateAccount } from "@screens/CreateAccount";
 import { DeveloperOptions } from "@screens/DeveloperOptions";
+import { ForgotPassword } from "@screens/ForgotPassword";
 import { Login } from "@screens/Login";
 
 import type { TAuthProps } from "./types";
@@ -19,6 +20,11 @@ export function AuthRoutes() {
 		>
 			<Screen name="login" component={Login} />
 			<Screen name="createAccount" component={CreateAccount} />
+			<Screen
+				name="forgotPassword"
+				component={ForgotPassword}
+				options={{ gestureEnabled: true }}
+			/>
 			<Screen
 				name="developerOptions"
 				component={DeveloperOptions}

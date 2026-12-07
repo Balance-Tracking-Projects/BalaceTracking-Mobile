@@ -139,6 +139,11 @@ export function Login() {
 						errorMessage={errorMessage}
 						onChangeEmail={setEmail}
 						onChangePassword={setPassword}
+						onForgotPassword={() =>
+							navigation.navigate("forgotPassword", {
+								email: email.trim() || undefined,
+							})
+						}
 						password={password}
 					/>
 				</Box>

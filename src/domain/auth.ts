@@ -34,6 +34,15 @@ export type Customer = {
 
 export type LoginResult = AuthTokens & {
 	customer: Customer;
+	requiresPasswordChange: boolean;
+};
+
+export type PasswordResetRequestResult = {
+	message: string;
+};
+
+export type ChangePasswordResult = {
+	message: string;
 };
 
 export type FinancialData = {

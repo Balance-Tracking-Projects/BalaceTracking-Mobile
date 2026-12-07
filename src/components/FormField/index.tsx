@@ -102,7 +102,7 @@ export function FormField({
 						padding="s4"
 					>
 						<Icon
-							color="textSecondary"
+							color={isDark ? "whiteMuted" : "textSecondary"}
 							icon={isPasswordVisible ? "EyeOff" : "Eye"}
 							size={ICON_SIZE}
 							strokeWidth={ICON_STROKE_WIDTH}

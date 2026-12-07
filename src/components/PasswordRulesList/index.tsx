@@ -9,21 +9,43 @@ const ICON_STROKE_WIDTH = 2.2;
 
 type PasswordRulesListProps = {
 	rules: PasswordRule[];
+	variant?: "default" | "dark";
 };
 
-export function PasswordRulesList({ rules }: PasswordRulesListProps) {
+export function PasswordRulesList({
+	rules,
+	variant = "default",
+}: PasswordRulesListProps) {
+	const isDark = variant === "dark";
+
 	return (
 		<Box gap="s8" marginTop="s16">
 			{rules.map((rule) => (
 				<Box alignItems="center" flexDirection="row" gap="s8" key={rule.id}>
 					<Icon
-						color={rule.met ? "success" : "neutral__06"}
+						color={
+							rule.met
+								? isDark
+									? "secondary"
+									: "success"
+								: isDark
+									? "whiteMuted"
+									: "neutral__06"
+						}
 						icon={rule.met ? "Check" : "Circle"}
 						size={ICON_SIZE}
 						strokeWidth={ICON_STROKE_WIDTH}
 					/>
 					<Text
-						color={rule.met ? "success" : "textSecondary"}
+						color={
+							rule.met
+								? isDark
+									? "secondary"
+									: "success"
+								: isDark
+									? "whiteMuted"
+									: "textSecondary"
+						}
 						fontWeight="medium"
 						preset="body_12/16"
 					>

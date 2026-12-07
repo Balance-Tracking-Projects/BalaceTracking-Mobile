@@ -2,13 +2,16 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import { ContaForm } from "@screens/ContaForm";
 import { ConfirmTransaction } from "@screens/ConfirmTransaction";
+import { ChangePassword } from "@screens/ChangePassword";
 import { CreateCategory } from "@screens/CreateCategory";
 import { DefaultMonthlyBudget } from "@screens/DefaultMonthlyBudget";
 import { DeveloperOptions } from "@screens/DeveloperOptions";
 import { EnableBiometric } from "@screens/EnableBiometric";
 import { EntrySummary } from "@screens/EntrySummary";
 import { Finances } from "@screens/Finances";
+import { ForceChangePassword } from "@screens/ForceChangePassword";
 import { ManageCategories } from "@screens/ManageCategories";
+import { Profile } from "@screens/Profile";
 import { RegisterFinancial } from "@screens/RegisterFinancial";
 import { SetMonthlyBudget } from "@screens/SetMonthlyBudget";
 import { sessionStore } from "@store/sessionStore";
@@ -30,8 +33,23 @@ export function AppStackNavigation() {
 			}}
 		>
 			<Screen name="appTabNavigator" component={AppTabNavigation} />
+			<Screen
+				name="forceChangePassword"
+				component={ForceChangePassword}
+				options={{ gestureEnabled: false }}
+			/>
 			<Screen name="enableBiometric" component={EnableBiometric} />
 			<Screen name="registerFinancial" component={RegisterFinancial} />
+			<Screen
+				name="profile"
+				component={Profile}
+				options={{ gestureEnabled: true }}
+			/>
+			<Screen
+				name="changePassword"
+				component={ChangePassword}
+				options={{ gestureEnabled: true }}
+			/>
 			<Screen
 				name="finances"
 				component={Finances}

@@ -16,6 +16,7 @@ import {
 import {
 	ApiError,
 	type AuthTokens,
+	type ChangePasswordResult,
 	type CreateFinancialData,
 	type Customer,
 	type CustomerFinancial,
@@ -24,6 +25,7 @@ import {
 	type FinancialResult,
 	type LoginCredentials,
 	type LoginResult,
+	type PasswordResetRequestResult,
 	type RegisterCredentials,
 	type RegisterResult,
 	type SaveBudgetInput,
@@ -40,6 +42,8 @@ import type {
 
 const AUTH_REGISTER_PATH = "/auth/register";
 const AUTH_LOGIN_PATH = "/auth/login";
+const AUTH_PASSWORD_RESET_PATH = "/auth/password-reset";
+const AUTH_PASSWORD_PATH = "/auth/password";
 const CUSTOMER_FINANCIAL_PATH = "/customer/financial";
 const CUSTOMER_FINANCIAL_SUMMARY_PATH = "/customer/financial/summary";
 const CUSTOMER_FINANCIAL_PROJECTION_PATH = "/customer/financial/projection";
@@ -134,6 +138,7 @@ function parseLoginResult(payload: unknown): LoginResult {
 
 	const content = isRecord(payload.content) ? payload.content : payload;
 	const customer = parseCustomer(content.customer);
+	const requiresPasswordChange = content.requiresPasswordChange === true;
 
 	if (!customer) {
 		throw new ApiError(0, "Resposta de login sem dados do usuário.");
@@ -142,6 +147,7 @@ function parseLoginResult(payload: unknown): LoginResult {
 	return {
 		...tokens,
 		customer,
+		requiresPasswordChange,
 	};
 }
 
@@ -211,6 +217,54 @@ export async function login(
 		return parseLoginResult(response.data);
 	} catch (error) {
 		recordServiceError("login", error);
+		throw toServiceError(error);
+	}
+}
+
+export async function requestPasswordReset(
+	email: string,
+): Promise<PasswordResetRequestResult> {
+	try {
+		const response = await apiConfig.post<unknown>(
+			AUTH_PASSWORD_RESET_PATH,
+			{
+				email: email.trim(),
+			},
+			{
+				headers: {
+					Authorization: undefined,
+				},
+			},
+		);
+
+		return {
+			message: getBackendMessage(
+				response.data,
+				"Se o e-mail estiver cadastrado, enviaremos um código de acesso.",
+			),
+		};
+	} catch (error) {
+		recordServiceError("requestPasswordReset", error);
+		throw toServiceError(error);
+	}
+}
+
+export async function changePassword(
+	newPassword: string,
+): Promise<ChangePasswordResult> {
+	try {
+		const response = await apiConfig.patch<unknown>(AUTH_PASSWORD_PATH, {
+			newPassword,
+		});
+
+		return {
+			message: getBackendMessage(
+				response.data,
+				"Senha alterada com sucesso.",
+			),
+		};
+	} catch (error) {
+		recordServiceError("changePassword", error);
 		throw toServiceError(error);
 	}
 }
@@ -603,6 +657,8 @@ export async function deleteBudget(
 export const userService = {
 	register,
 	login,
+	requestPasswordReset,
+	changePassword,
 	createFinancial,
 	updateFinancial,
 	saveFinancial,

@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 
+import { canUseBiometrics } from "@utils/biometricAvailability";
 import { getDeviceId } from "@utils/deviceId";
 
 const EMAIL_KEY = "email_auth_local";
@@ -13,6 +14,8 @@ export type BiometricCredentials = {
 	email: string;
 	password: string;
 };
+
+export type BiometricSyncOutcome = "updated" | "cleared" | "unchanged";
 
 export const biometricStorage = {
 	async getCredentials(): Promise<BiometricCredentials | null> {
@@ -68,6 +71,45 @@ export const biometricStorage = {
 
 	async clear(): Promise<void> {
 		await biometricStorage.wipeAll();
+	},
+
+	async syncPasswordAfterChange(
+		email: string,
+		newPassword: string,
+	): Promise<BiometricSyncOutcome> {
+		const [enabled, optedIn, stored] = await Promise.all([
+			biometricStorage.isEnabled(),
+			biometricStorage.hasOptedIn(),
+			biometricStorage.getCredentials(),
+		]);
+
+		if (!enabled && !optedIn && !stored) {
+			return "unchanged";
+		}
+
+		const normalizedEmail = email.trim().toLowerCase();
+
+		if (
+			stored &&
+			stored.email.trim().toLowerCase() !== normalizedEmail
+		) {
+			return "unchanged";
+		}
+
+		const available = await canUseBiometrics();
+
+		if (available && normalizedEmail.length > 0) {
+			try {
+				await biometricStorage.saveCredentials(normalizedEmail, newPassword);
+				return "updated";
+			} catch {
+				await biometricStorage.clear();
+				return "cleared";
+			}
+		}
+
+		await biometricStorage.clear();
+		return "cleared";
 	},
 
 	async wipeAll(): Promise<void> {

@@ -1,5 +1,7 @@
 const SENSITIVE_KEYS = [
 	"password",
+	"newPassword",
+	"new_password",
 	"senha",
 	"email",
 	"username",

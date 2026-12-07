@@ -1,6 +1,8 @@
+import { TouchableOpacityBox } from "@components/Box";
 import { FormField } from "@components/FormField";
 import { GlassSurface } from "@components/GlassSurface";
 import { Text } from "@components/Text";
+import { theme } from "@theme/theme";
 
 const CARD_SHADOW_OFFSET = { width: 0, height: 12 };
 const CARD_SHADOW_OPACITY = 0.14;
@@ -12,6 +14,7 @@ type LoginFormProps = {
 	errorMessage?: string;
 	onChangeEmail: (email: string) => void;
 	onChangePassword: (password: string) => void;
+	onForgotPassword: () => void;
 };
 
 export function LoginForm({
@@ -20,6 +23,7 @@ export function LoginForm({
 	errorMessage,
 	onChangeEmail,
 	onChangePassword,
+	onForgotPassword,
 }: LoginFormProps) {
 	return (
 		<GlassSurface
@@ -57,6 +61,17 @@ export function LoginForm({
 				transparentBackground
 				value={password}
 			/>
+			<TouchableOpacityBox
+				accessibilityLabel="Esqueci minha senha"
+				accessibilityRole="button"
+				alignSelf="flex-end"
+				hitSlop={theme.spacing.s8}
+				onPress={onForgotPassword}
+			>
+				<Text color="primary" fontWeight="semibold" preset="body_12/16">
+					Esqueci minha senha
+				</Text>
+			</TouchableOpacityBox>
 			{errorMessage ? (
 				<Text color="error" fontWeight="medium" preset="body_12/16">
 					{errorMessage}

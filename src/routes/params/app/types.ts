@@ -8,8 +8,11 @@ export type AppTabParamList = {
 
 export type AppStackParamList = {
 	appTabNavigator: NavigatorScreenParams<AppTabParamList>;
+	forceChangePassword: undefined;
 	enableBiometric: undefined;
 	registerFinancial: undefined;
+	profile: undefined;
+	changePassword: undefined;
 	finances: undefined;
 	manageCategories: undefined;
 	createCategory: undefined;

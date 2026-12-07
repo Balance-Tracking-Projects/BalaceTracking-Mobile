@@ -182,6 +182,36 @@ export function User() {
 							<>
 								<SettingsSection title="Preferências">
 									<TouchableOpacityBox
+										accessibilityLabel="Perfil"
+										accessibilityRole="button"
+										activeOpacity={0.85}
+										alignItems="center"
+										flexDirection="row"
+										justifyContent="space-between"
+										onPress={() => navigation.navigate("profile")}
+										paddingHorizontal="s16"
+										paddingVertical="s14"
+									>
+										<Text
+											color="textPrimary"
+											fontWeight="medium"
+											preset="body_14/20"
+										>
+											Perfil
+										</Text>
+										<Icon
+											color="neutral__06"
+											icon="ChevronRight"
+											size={ROW_ICON_SIZE}
+											strokeWidth={ICON_STROKE_WIDTH}
+										/>
+									</TouchableOpacityBox>
+									<Box
+										backgroundColor="border"
+										height={1}
+										marginHorizontal="s16"
+									/>
+									<TouchableOpacityBox
 										accessibilityLabel="Gerenciar categorias"
 										accessibilityRole="button"
 										activeOpacity={0.85}

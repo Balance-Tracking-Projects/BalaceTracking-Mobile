@@ -1,12 +1,17 @@
 import type { AppInitialRoute } from "@store/sessionStore";
 import { getIgnoreSalaryScreen } from "@utils/ignoreSalaryScreen";
 
-/** Rota após login: biometria (se pedida) tem prioridade; depois salário. */
+/** Rota após login: troca obrigatória de senha tem prioridade máxima; depois biometria e salário. */
 export function resolvePostAuthRoute(options: {
 	askBiometric: boolean;
 	hasSalary?: boolean;
 	ignoreSalaryScreen?: boolean;
+	requiresPasswordChange?: boolean;
 }): AppInitialRoute {
+	if (options.requiresPasswordChange) {
+		return "forceChangePassword";
+	}
+
 	if (options.askBiometric) {
 		return "enableBiometric";
 	}
@@ -30,11 +35,16 @@ export function resolveRouteAfterBiometric(
 	return "appTabNavigator";
 }
 
-/** Resolve rota pós-auth consultando AsyncStorage de ignoreSalaryScreen. */
+/** Rota após auth consultando AsyncStorage de ignoreSalaryScreen. */
 export async function resolvePostAuthRouteAsync(options: {
 	askBiometric: boolean;
 	hasSalary?: boolean;
+	requiresPasswordChange?: boolean;
 }): Promise<AppInitialRoute> {
+	if (options.requiresPasswordChange) {
+		return "forceChangePassword";
+	}
+
 	const ignoreSalaryScreen = await getIgnoreSalaryScreen();
 	return resolvePostAuthRoute({ ...options, ignoreSalaryScreen });
 }

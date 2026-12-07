@@ -1,5 +1,7 @@
 export type ApiErrorData = {
 	code?: string;
+	status?: string;
+	error?: string;
 	message?: string;
 	mensagem?: string;
 	data?: {
@@ -48,9 +50,14 @@ function toApiErrorData(value: unknown): ApiErrorData | undefined {
 	}
 
 	const nestedData = isRecord(value.data) ? value.data : undefined;
+	const numericCode = readNumber(value, "code");
 
 	return {
-		code: readString(value, "code"),
+		code:
+			readString(value, "code") ??
+			(numericCode !== undefined ? String(numericCode) : undefined),
+		status: readString(value, "status"),
+		error: readString(value, "error"),
 		message: readString(value, "message"),
 		mensagem: readString(value, "mensagem"),
 		data: nestedData
@@ -120,7 +127,7 @@ export function getBackendErrorMessage(
 	const data = apiError.response?.data;
 
 	if (Array.isArray(data)) {
-		const fromList = data[0]?.mensagem ?? data[0]?.message;
+		const fromList = data[0]?.mensagem ?? data[0]?.message ?? data[0]?.error;
 
 		if (fromList && isUserFacingBackendMessage(fromList)) {
 			return fromList;
@@ -129,6 +136,7 @@ export function getBackendErrorMessage(
 		const fromData =
 			data?.data?.message ??
 			data?.message ??
+			data?.error ??
 			data?.mensagem ??
 			apiError.response?.mensagem;
 

@@ -22,6 +22,7 @@ const STATUS_MESSAGES: Record<number, string> = {
 	404: "URL não encontrada",
 	405: "Método não permitido",
 	409: "Não foi possível criar a conta.",
+	429: "Aguarde antes de solicitar um novo código de acesso.",
 	500: "Erro interno do servidor",
 	503: "Serviço indisponível",
 };
@@ -56,7 +57,11 @@ function isAuthEndpoint(url?: string): boolean {
 		return false;
 	}
 
-	return url.includes("/auth/login") || url.includes("/auth/register");
+	return (
+		url.includes("/auth/login") ||
+		url.includes("/auth/register") ||
+		url.includes("/auth/password-reset")
+	);
 }
 
 function requestUrl(error: AxiosError): string {
