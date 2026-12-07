@@ -23,10 +23,19 @@ export const CONTAS_DUE_NOTIFICATION_TYPE = "contas_due_today";
 const CONTAS_DUE_HOUR = 8;
 const CONTAS_DUE_MINUTE = 0;
 const DAYS_AHEAD_TO_SCHEDULE = 60;
+const UNPAID_MONTHLY_STATUSES = new Set([
+	"PLANNED",
+	"PENDING",
+	"OVERDUE",
+	"SCHEDULED",
+	"OPEN",
+	"UNPAID",
+]);
 export const CONTAS_DUE_NOTIFICATION_BODY =
 	"Bom dia! Não esqueça de pagar suas contas pendentes de hoje.";
 
 let inFlightContasSync: Promise<void> | null = null;
+let contasSyncQueue: Promise<void> = Promise.resolve();
 
 function formatDateKey(date: Date): string {
 	const year = date.getFullYear();
@@ -44,12 +53,13 @@ export function extractPaidRecurringIds(
 ): Set<string> {
 	return new Set(
 		items
-			.filter(
-				(item) =>
-					item.status !== "PLANNED" &&
-					item.status !== "PENDING" &&
-					item.status !== "OVERDUE",
-			)
+			.filter((item) => {
+				const status = item.status?.trim().toUpperCase();
+				if (status) {
+					return !UNPAID_MONTHLY_STATUSES.has(status);
+				}
+				return Boolean(item.createdDate);
+			})
 			.map((item) => item.recurringTransactionId)
 			.filter((id): id is string => Boolean(id)),
 	);
@@ -116,7 +126,8 @@ export function collectPendingDueDates(
 		const hasPendingForDay = expenses.some((item) => {
 			if (
 				isCurrentMonth &&
-				(item.status === "COMPLETED" || paidIds.has(item.id))
+				(item.status === "COMPLETED" ||
+					(item.status === undefined && paidIds.has(item.id)))
 			) {
 				return false;
 			}
@@ -138,7 +149,7 @@ export function collectPendingDueDates(
 	return targets;
 }
 
-export async function syncContasDueNotifications(
+async function runSyncContasDueNotifications(
 	recurring: RecurringTransaction[],
 	paidIds: ReadonlySet<string>,
 ): Promise<void> {
@@ -204,6 +215,17 @@ export async function syncContasDueNotifications(
 	} catch (error) {
 		recordNotificationError("syncContasDueNotifications", error);
 	}
+}
+
+export function syncContasDueNotifications(
+	recurring: RecurringTransaction[],
+	paidIds: ReadonlySet<string>,
+): Promise<void> {
+	const run = contasSyncQueue.then(() =>
+		runSyncContasDueNotifications(recurring, paidIds),
+	);
+	contasSyncQueue = run.catch(() => undefined);
+	return run;
 }
 
 export async function syncContasDueNotificationsFromApi(): Promise<void> {

@@ -26,9 +26,6 @@
       "package": "com.balance.tracking.app",
       "versionCode": 30,
       "googleServicesFile": "./google-services.json",
-      "permissions": [
-        "android.permission.SCHEDULE_EXACT_ALARM"
-      ],
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
@@ -91,7 +88,8 @@
         {
           "color": "#356B7D"
         }
-      ]
+      ],
+      "./plugins/withReliableLocalNotifications"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

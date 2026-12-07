@@ -17,18 +17,26 @@ export type AppInitialRoute =
 
 type TSessionStore = {
 	isAuthenticated: boolean;
+	requiresPasswordChange: boolean;
 	initialAppRoute: AppInitialRoute;
 	signIn: (initialAppRoute?: AppInitialRoute) => void;
+	clearRequiresPasswordChange: () => void;
 	signOut: () => void;
 };
 
 export const sessionStore = create<TSessionStore>((set) => ({
 	isAuthenticated: false,
+	requiresPasswordChange: false,
 	initialAppRoute: "appTabNavigator",
 	signIn: (initialAppRoute = "appTabNavigator") =>
 		set(() => ({
 			isAuthenticated: true,
+			requiresPasswordChange: initialAppRoute === "forceChangePassword",
 			initialAppRoute,
+		})),
+	clearRequiresPasswordChange: () =>
+		set(() => ({
+			requiresPasswordChange: false,
 		})),
 	signOut: () => {
 		setAccessToken(null);
@@ -41,6 +49,7 @@ export const sessionStore = create<TSessionStore>((set) => ({
 		void cancelAllMonthStartNotifications();
 		set(() => ({
 			isAuthenticated: false,
+			requiresPasswordChange: false,
 			initialAppRoute: "appTabNavigator",
 		}));
 	},

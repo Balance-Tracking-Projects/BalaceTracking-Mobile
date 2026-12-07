@@ -42,6 +42,9 @@ configureNotificationHandler();
 export default function App() {
 	const [appIsReady, setAppIsReady] = useState(false);
 	const isAuthenticated = sessionStore((state) => state.isAuthenticated);
+	const requiresPasswordChange = sessionStore(
+		(state) => state.requiresPasswordChange,
+	);
 
 	useEffect(() => {
 		const bootstrap = async () => {
@@ -93,7 +96,7 @@ export default function App() {
 	}, [appIsReady]);
 
 	useEffect(() => {
-		if (!appIsReady || !isAuthenticated) {
+		if (!appIsReady || !isAuthenticated || requiresPasswordChange) {
 			return;
 		}
 
@@ -117,7 +120,7 @@ export default function App() {
 		return () => {
 			appStateSubscription.remove();
 		};
-	}, [appIsReady, isAuthenticated]);
+	}, [appIsReady, isAuthenticated, requiresPasswordChange]);
 
 	const onLayoutRootView = useCallback(() => {
 		if (appIsReady) {

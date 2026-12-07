@@ -50,6 +50,7 @@ export function useForceChangePassword({
 
 		try {
 			await userService.changePassword(newPassword);
+			sessionStore.getState().clearRequiresPasswordChange();
 
 			const email = userStore.getState().email.trim().toLowerCase();
 
