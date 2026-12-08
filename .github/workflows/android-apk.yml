@@ -37,6 +37,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       # Não instalar o pacote obsoleto "tools" (quebra o sdkmanager).
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
@@ -53,24 +56,78 @@ jobs:
             > "$ANDROID_HOME/licenses/android-sdk-license"
           yes | sdkmanager --licenses >/dev/null || true
 
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: expo-android-ccache
+          max-size: 1G
+
       - name: Install dependencies
         run: npm ci
 
-      # env.config.ts é gitignored; CI usa o example versionado.
+      # env.config.ts é gitignored; CI usa o example versionado e injeta BASE_URL via secret.
       - name: Prepare env.config
-        run: cp src/config/env.config.example.ts src/config/env.config.ts
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const baseUrl = (process.env.BASE_URL || "").trim();
+            if (!baseUrl) {
+              console.error("Erro: secret BASE_URL não configurado no GitHub Actions (Settings > Secrets and variables > Actions).");
+              process.exit(1);
+            }
+            const src = fs.readFileSync("src/config/env.config.example.ts", "utf8");
+            const pattern = /(BASE_URL:\s*)"[^"]*"/;
+            if (!pattern.test(src)) {
+              console.error("Erro: campo BASE_URL não encontrado em src/config/env.config.example.ts.");
+              process.exit(1);
+            }
+            const out = src.replace(pattern, (_, prefix) => prefix + JSON.stringify(baseUrl));
+            fs.writeFileSync("src/config/env.config.ts", out);
+          '
 
       - name: Generate native Android project
         env:
           EXPO_NO_TELEMETRY: 1
         run: npx expo prebuild --platform android --no-install
 
+      - name: Tune Gradle properties
+        run: |
+          sed -i '/^org\.gradle\.jvmargs=/d; /^org\.gradle\.parallel=/d; /^org\.gradle\.caching=/d' android/gradle.properties
+          printf '\norg.gradle.parallel=true\norg.gradle.caching=true\norg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g\n' >> android/gradle.properties
+
       - name: Build APK
         working-directory: android
+        env:
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+          CCACHE_COMPRESS: "true"
         run: |
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+          cat <<'EOF' > /tmp/ccache.init.gradle
+          gradle.beforeProject { proj ->
+            proj.plugins.withId("com.android.library") {
+              def androidComponents = proj.extensions.findByName("androidComponents")
+              if (androidComponents != null) {
+                androidComponents.finalizeDsl { ext ->
+                  if (ext.externalNativeBuild?.cmake?.path != null) {
+                    ext.defaultConfig.externalNativeBuild.cmake.arguments(
+                      "-DCMAKE_C_COMPILER_LAUNCHER=ccache",
+                      "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+                    )
+                  }
+                }
+              }
+            }
+          }
+          EOF
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --console=plain
+          ./gradlew assembleRelease \
+            --init-script /tmp/ccache.init.gradle \
+            -PreactNativeArchitectures=arm64-v8a \
+            -x lint -x test \
+            --build-cache \
+            --no-daemon --console=plain
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -119,3 +176,13 @@ jobs:
           name: "Balancio ${{ steps.release_meta.outputs.tag }}"
           files: ${{ steps.release_meta.outputs.apk_path }}
           generate_release_notes: true
+
+      - name: Publicar release no repo público
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: lorenzolpandolfo/balancio
+          token: ${{ secrets.RELEASE_TOKEN }}
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: "Balancio ${{ steps.release_meta.outputs.tag }}"
+          files: ${{ steps.release_meta.outputs.apk_path }}

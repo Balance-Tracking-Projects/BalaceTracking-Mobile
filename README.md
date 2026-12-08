@@ -80,6 +80,10 @@ Conta: `src/services/user.service.ts` (`POST /auth/register`, `POST /auth/login`
 
 O workflow `.github/workflows/android-apk.yml` é disparado automaticamente quando uma tag `v*` é enviada, gerando o APK e publicando uma GitHub Release com o arquivo `balancio-<tag>.apk`.
 
+> **Pré-requisitos no GitHub:** configure em **Settings > Secrets and variables > Actions**:
+> - `BASE_URL`: URL da API injetada em `src/config/env.config.ts` durante o build.
+> - `RELEASE_TOKEN`: Personal Access Token (PAT) com permissão `Contents: Read and write` no repositório público `lorenzolpandolfo/balancio` para publicar a release mirror.
+
 1. Atualize `expo.version` e `expo.android.versionCode` no `app.json` e envie para a `main`.
 2. Crie e envie a tag:
 
